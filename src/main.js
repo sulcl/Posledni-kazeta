@@ -2204,3 +2204,65 @@ if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
     navigator.serviceWorker.register('sw.js').catch(()=>{});
   });
 }
+
+/* Proužek nové verze — společný snippet pro všechny hry (Území.io má vlastní).
+   Sleduje service worker: když se na pozadí nainstaluje nová verze hry,
+   ukáže nahoře proužek „✨ Nová verze! — Aktualizovat“.
+   Kontrola při spuštění, při návratu do aplikace a každých 15 minut.
+   Při první instalaci (žádný předchozí SW) se proužek neukazuje. */
+(function(){
+  if(window.__updateBar) return;
+  var bar=null, shown=false;
+  function show(){
+    if(shown) return; shown=true;
+    if(!bar){
+      bar=document.createElement('div');
+      bar.id='update-bar';
+      bar.setAttribute('role','status');
+      bar.style.cssText='position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);left:50%;transform:translateX(-50%);z-index:99999;display:flex;align-items:center;gap:10px;background:#2b2118;color:#fff7e8;padding:9px 10px 9px 16px;border-radius:999px;box-shadow:0 6px 24px rgba(0,0,0,.35);font:600 15px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:calc(100vw - 16px);box-sizing:border-box;white-space:nowrap';
+      var txt=document.createElement('span');
+      txt.textContent='✨ Nová verze!';
+      txt.style.cssText='min-width:0;overflow:hidden;text-overflow:ellipsis';
+      var btn=document.createElement('button');
+      btn.type='button'; btn.textContent='Aktualizovat';
+      btn.style.cssText='border:0;background:#ffb703;color:#2b2118;font:700 15px system-ui,sans-serif;padding:8px 16px;border-radius:999px;cursor:pointer';
+      btn.onclick=function(){ location.reload(); };
+      var close=document.createElement('button');
+      close.type='button'; close.textContent='×'; close.setAttribute('aria-label','Zavřít');
+      close.style.cssText='border:0;background:transparent;color:#fff7e8;font-size:20px;line-height:1;padding:4px 8px;cursor:pointer;opacity:.75';
+      close.onclick=function(){ bar.style.display='none'; };
+      bar.appendChild(txt); bar.appendChild(btn); bar.appendChild(close);
+      document.body.appendChild(bar);
+    }
+    bar.style.display='flex';
+  }
+  window.__updateBar={ show:show };
+  if(!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) return;
+  var hadController=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange',function(){
+    if(hadController) show();
+  });
+  function watch(reg){
+    if(!reg) return;
+    if(reg.waiting && hadController) show();
+    reg.addEventListener('updatefound',function(){
+      var w=reg.installing; if(!w) return;
+      w.addEventListener('statechange',function(){
+        if(w.state==='installed' && hadController) show();
+      });
+    });
+    var check=function(){ reg.update().catch(function(){}); };
+    check();
+    document.addEventListener('visibilitychange',function(){
+      if(document.visibilityState==='visible') check();
+    });
+    setInterval(check,15*60*1000);
+  }
+  if(document.readyState==='complete'){
+    navigator.serviceWorker.register('sw.js').then(watch).catch(function(){});
+  }else{
+    window.addEventListener('load',function(){
+      navigator.serviceWorker.register('sw.js').then(watch).catch(function(){});
+    });
+  }
+})();
