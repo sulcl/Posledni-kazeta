@@ -90,13 +90,15 @@ function cyl(parent,x,y,z,rTop,rBot,h,mat,seg=14){
   m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;
   parent.add(m);return m;
 }
-function slab(parent,tiles,zTop=1,thick=0.88,noCone){
+function slab(parent,tiles,zTop=1,thick=0.88,noCone,heighted){
   // one box per maximal rectangle run: tiles grouped by row
   const set=new Set(tiles.map(t=>t[0]+','+t[1]));
   tiles.forEach(t=>{
     const [x,z]=t;
     const mats=[M.slabSide2,M.slabSide2,M.slabTop,M.rockDark,M.slabSide,M.slabSide];
-    box(parent,x,zTop-thick/2,z,1,thick,1,mats,{cast:false});
+    const top=heighted?tileH(x,z):zTop;
+    const th=heighted?thick+(top-1):thick;
+    box(parent,x,top-th/2,z,1,th,1,mats,{cast:false});
   });
   // island rock cone under platform centre
   const cx=tiles.reduce((a,t)=>a+t[0],0)/tiles.length;
@@ -128,7 +130,7 @@ function windowsOnBox(parent,cx,cy,cz,w,h,d,cols,rows,lit){
   });
 }
 function palm(parent,x,z,lean=0.3,scale=1){
-  const g=new THREE.Group();g.position.set(x,1,z);parent.add(g);
+  const g=new THREE.Group();g.position.set(x,tileH(Math.round(x),Math.round(z)),z);parent.add(g);
   const trunk=cyl(g,lean*0.5,0.95*scale,0,0.055,0.085,1.9*scale,M.trunk,8);
   trunk.rotation.z=-lean*0.55;
   const top=new THREE.Group();
@@ -146,22 +148,23 @@ function palm(parent,x,z,lean=0.3,scale=1){
   return g;
 }
 function lamp(parent,x,z){
-  cyl(parent,x,1.65,z,0.035,0.05,1.3,M.dark,8);
+  const dy=tileH(Math.round(x),Math.round(z))-1;
+  cyl(parent,x,1.65+dy,z,0.035,0.05,1.3,M.dark,8);
   const bulb=new THREE.Mesh(new THREE.SphereGeometry(0.13,12,10),
     new THREE.MeshBasicMaterial({color:0xffe2b0}));
-  bulb.position.set(x,2.38,z);parent.add(bulb);
-  const pt=new THREE.PointLight(0xffc890,0,5);pt.position.set(x,2.38,z);
+  bulb.position.set(x,2.38+dy,z);parent.add(bulb);
+  const pt=new THREE.PointLight(0xffc890,0,5);pt.position.set(x,2.38+dy,z);
   pt.userData.lamp=true;parent.add(pt);
 }
 function bush(parent,x,z,s=1){
   [[0,0,0.34],[0.26,0.1,0.26],[-0.24,0.12,0.24]].forEach(o=>{
     const m=new THREE.Mesh(new THREE.SphereGeometry(o[2]*s,12,10),M.leaf);
-    m.position.set(x+o[0]*s,1+o[2]*s*0.8,z+o[1]*s);
+    m.position.set(x+o[0]*s,tileH(Math.round(x),Math.round(z))+o[2]*s*0.8,z+o[1]*s);
     m.castShadow=true;m.receiveShadow=true;parent.add(m);
   });
 }
 function cat(parent,x,z){
-  const g=new THREE.Group();g.position.set(x,1,z);parent.add(g);
+  const g=new THREE.Group();g.position.set(x,tileH(Math.round(x),Math.round(z)),z);parent.add(g);
   const body=new THREE.Mesh(new THREE.SphereGeometry(0.17,14,12),M.dark);
   body.scale.set(1,1.15,0.9);body.position.y=0.18;body.castShadow=true;g.add(body);
   const head=new THREE.Mesh(new THREE.SphereGeometry(0.13,14,12),M.dark);
@@ -174,10 +177,11 @@ function cat(parent,x,z){
   tail.position.set(0.16,0.12,0);tail.rotation.z=-0.6;g.add(tail);
 }
 function umbrella(parent,x,z){
-  cyl(parent,x,1.55,z,0.03,0.03,1.1,M.wood,8);
+  const dy=tileH(Math.round(x),Math.round(z))-1;
+  cyl(parent,x,1.55+dy,z,0.03,0.03,1.1,M.wood,8);
   const canopy=new THREE.Mesh(new THREE.ConeGeometry(0.85,0.42,10),
     new THREE.MeshLambertMaterial({color:0xf2a488}));
-  canopy.position.set(x,2.2,z);canopy.castShadow=true;parent.add(canopy);
+  canopy.position.set(x,2.2+dy,z);canopy.castShadow=true;parent.add(canopy);
 }
 function deckChair(parent,x,z,rotY=0.6){
   const g=new THREE.Group();g.position.set(x,1,z);g.rotation.y=rotY;parent.add(g);
@@ -206,11 +210,12 @@ function boombox(parent,x,z){
   box(g,0,0.34,0.16,0.2,0.14,0.03,M.coral,{cast:false});
 }
 function pottedPlant(parent,x,z){
-  cyl(parent,x,1.18,z,0.2,0.14,0.36,new THREE.MeshLambertMaterial({color:0xc2765c}),12);
+  const dy=tileH(Math.round(x),Math.round(z))-1;
+  cyl(parent,x,1.18+dy,z,0.2,0.14,0.36,new THREE.MeshLambertMaterial({color:0xc2765c}),12);
   for(let i=0;i<7;i++){
     const leaf=new THREE.Mesh(new THREE.ConeGeometry(0.05,0.55,5),M.leaf);
     const a=i/7*Math.PI*2;
-    leaf.position.set(x+Math.cos(a)*0.12,1.55,z+Math.sin(a)*0.12);
+    leaf.position.set(x+Math.cos(a)*0.12,1.55+dy,z+Math.sin(a)*0.12);
     leaf.rotation.set(Math.sin(a)*0.6,0,-Math.cos(a)*0.6);
     leaf.castShadow=true;parent.add(leaf);
   }
@@ -223,6 +228,12 @@ function portalMesh(parent,x,z,y,kind){
   const disc=new THREE.Mesh(new THREE.CircleGeometry(0.48,32),
     kind==='gate'?M.gate:M.portal);
   disc.position.y=0.85;g.add(disc);
+  // portals/gates are directly tappable walk-to targets: their tile can
+  // be occluded by a higher terrace at some rotations, the ring is not
+  [ring,disc].forEach(m=>{
+    m.userData.kind='goto';m.userData.tile=[x,z];
+    m.userData.plane=y<0?'under':'top';interactives.push(m);
+  });
   g.userData.spin=[ring,disc];
   return g;
 }
@@ -410,6 +421,71 @@ function flowerPatch(parent,x,z){
   });
 }
 
+/* ---------- heights, stairs, ladders ---------- */
+function tileH(x,z){
+  if(state.plane==='under')return -0.62;
+  const v=state.heights&&state.heights[x+','+z];
+  return v===undefined?1:v;
+}
+function edgeKey(a,b){return a[0]+','+a[1]+'>'+b[0]+','+b[1];}
+function canStep(a,b){
+  if(Math.abs(tileH(a[0],a[1])-tileH(b[0],b[1]))<0.01)return true;
+  return state.edges.has(edgeKey(a,b));
+}
+function buildStairs(parent,ax,az,bx,bz){
+  // bold readable staircase from tile a (lower) up to tile b (higher)
+  const ha=tileH(ax,az),hb=tileH(bx,bz);
+  const dx=bx-ax,dz=bz-az,steps=4;
+  const treadMat=new THREE.MeshStandardMaterial({color:0xf6e3c2,roughness:0.75});
+  const riserMat=new THREE.MeshStandardMaterial({color:0xb97a56,roughness:0.85});
+  const edgeMat=new THREE.MeshStandardMaterial({color:0xe2796b,roughness:0.6});
+  for(let i=0;i<steps;i++){
+    const t=i/steps;
+    const y=ha+(hb-ha)*((i+1)/steps);
+    // staircase spans from inside the lower tile to the upper tile edge
+    const px=ax+dx*(0.08+t*0.62),pz=az+dz*(0.08+t*0.62);
+    const w=dx!==0?0.24:0.84,d=dz!==0?0.24:0.84;
+    // solid block under each tread so steps read from every angle
+    box(parent,px,(y+ha-0.12)/2,pz,w,Math.max(0.08,y-ha+0.12),d,riserMat,{cast:true});
+    box(parent,px,y+0.015,pz,w+0.03,0.05,d+0.03,treadMat,{cast:false});
+    // coral nosing stripe on the front edge of each tread
+    const nx=px-dx*0.11,nz=pz-dz*0.11;
+    box(parent,nx,y+0.045,nz,dx!==0?0.05:0.84,0.03,dz!==0?0.05:0.84,edgeMat,{cast:false});
+  }
+  // side stringers
+  [-0.45,0.45].forEach(off=>{
+    const sx=ax+dx*0.39+(dz!==0?off:0),sz=az+dz*0.39+(dx!==0?off:0);
+    const len=Math.hypot(0.75,hb-ha);
+    const stringer=new THREE.Mesh(new THREE.BoxGeometry(
+      dx!==0?len:0.07,0.09,dz!==0?len:0.07),riserMat);
+    stringer.position.set(sx,(ha+hb)/2+0.02,sz);
+    if(dx!==0)stringer.rotation.z=Math.atan2(hb-ha,0.75)*dx;
+    if(dz!==0)stringer.rotation.x=-Math.atan2(hb-ha,0.75)*dz;
+    stringer.castShadow=true;parent.add(stringer);
+  });
+}
+function buildLadder(parent,ax,az,bx,bz){
+  // ladder against the face between lower tile a and higher tile b
+  const ha=tileH(ax,az),hb=tileH(bx,bz);
+  const dx=bx-ax,dz=bz-az;
+  const fx=ax+dx*0.52,fz=az+dz*0.52;
+  const railMat=new THREE.MeshStandardMaterial({color:0x8a5a3a,roughness:0.7});
+  [-0.16,0.16].forEach(off=>{
+    const px=fx+(dz!==0?off:0),pz=fz+(dx!==0?off:0);
+    const rail=new THREE.Mesh(new THREE.CylinderGeometry(0.028,0.028,hb-ha+0.35,8),railMat);
+    rail.position.set(px,(ha+hb)/2+0.1,pz);rail.castShadow=true;parent.add(rail);
+  });
+  const rungs=Math.max(3,Math.round((hb-ha)/0.22));
+  for(let i=0;i<=rungs;i++){
+    const y=ha+0.12+(hb-ha-0.1)*(i/rungs);
+    const rung=new THREE.Mesh(new THREE.CylinderGeometry(0.022,0.022,0.36,8),railMat);
+    rung.position.set(fx,y,fz);
+    rung.rotation.z=dz!==0?Math.PI/2:0;
+    rung.rotation.x=dx!==0?Math.PI/2:0;
+    parent.add(rung);
+  }
+}
+
 /* ---------- game state ---------- */
 const rect=(x0,x1,y0,y1)=>{const t=[];for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)t.push([x,y]);return t;};
 const state={
@@ -419,7 +495,7 @@ const state={
   bridgeAngle:90,bridgeTarget:90,bridgeVel:0,rotating:false,
   raftX:3,raftTarget:3,raftVel:0,onRaft:false,
   viewAngle:0,viewTarget:0,viewVel:0,flip:0,flipTarget:0,
-  planeTiles:[],underTiles:[],portals:[],links:[],
+  planeTiles:[],underTiles:[],portals:[],links:[],heights:{},edges:new Set(),charY:1,
   cassettePos:[8,3],cassettePlane:'top',
   teleport:null,portalArm:true,soundOn:false,
 };
@@ -431,13 +507,13 @@ const LEVEL_TITLES=['ÚROVEŇ 1 — PŘÍJEZD','ÚROVEŇ 2 — BAZÉN','ÚROVEŇ
   'ÚROVEŇ 4 — RUSKÉ KOLO','ÚROVEŇ 5 — MOLO','ÚROVEŇ 6 — HOTEL',
   'ÚROVEŇ 7 — STŘECHA','ÚROVEŇ 8 — POSLEDNÍ KAZETA'];
 const LEVEL_HINTS=[
-  'Ťukni na místo, kam má postava dojít. Kazeta čeká za propastí.',
+  'Ťukni na místo, kam má postava dojít. Schody vedou na terasy, kazeta čeká nahoře za propastí.',
   'Dojdi na vor u břehu, pak ho chytni a přetáhni přes bazén.',
   'Cesta přes mezeru vznikne, až svět otočíš správně. Potáhni pozadí doprava.',
   'Chytni ruské kolo a otoč ho tak, aby lávka spojila oba břehy.',
-  'Přetáhni vor přes vodu k molu a pak otoč svět, ať prkno zapadne.',
-  'Světelná cesta tě dostane k hotelu. Portál uvnitř vede na druhou stranu.',
-  'Na střeše cesta existuje jen z jednoho pohledu. Otoč svět doprava.',
+  'Přetáhni vor přes vodu k molu, otoč svět, ať prkno zapadne, a vylez po žebříku ke kazetě.',
+  'Světelná cesta tě dostane na terasu hotelu. Portál vede nahoru, žebřík zase dolů.',
+  'Na střeše cesta i schody existují jen z jednoho pohledu. Otoč svět doprava, pak vylez po žebříku.',
   'Všechno najednou: lávka, portál a brána na druhou stranu světa.'];
 const FAIL_HINTS=[
   'Tudy cesta nevede. Otoč ceduli LETOVISKO.',
@@ -603,6 +679,9 @@ function buildCassette(){
     reel.rotation.x=Math.PI/2;reel.position.set(dx,-0.08,0.07);g.add(reel);
   });
   const glow=new THREE.PointLight(0xffd98f,1.4,5);g.add(glow);
+  g.traverse(m=>{
+    if(m.isMesh){m.userData.kind='cassette';interactives.push(m);}
+  });
   return g;
 }
 
@@ -632,19 +711,51 @@ function setupLevel(n){
   state.links=(n===3||n===6)?[{a:[2,3],b:[4,3],view:90,plane:'top'}]
     :n===7?[{a:[2,3],b:[6,3],view:90,plane:'top'}]:[];
   state.portals=n===3?[
-    {x:4,z:4,plane:'top',to:{x:8,z:2,plane:'top'},kind:'portal'},
-    {x:8,z:2,plane:'top',to:{x:4,z:4,plane:'top'},kind:'portal'},
+    {x:4,z:4,plane:'top',to:{x:6,z:2,plane:'top'},kind:'portal'},
+    {x:6,z:2,plane:'top',to:{x:4,z:4,plane:'top'},kind:'portal'},
     {x:7,z:3,plane:'top',to:{x:7,z:4,plane:'under'},kind:'gate'},
     {x:7,z:4,plane:'under',to:{x:7,z:3,plane:'top'},kind:'gate'},
   ]:n===6?[
     {x:4,z:4,plane:'top',to:{x:8,z:2,plane:'top'},kind:'portal'},
     {x:8,z:2,plane:'top',to:{x:4,z:4,plane:'top'},kind:'portal'},
   ]:n===8?[
-    {x:5,z:4,plane:'top',to:{x:8,z:2,plane:'top'},kind:'portal'},
-    {x:8,z:2,plane:'top',to:{x:5,z:4,plane:'top'},kind:'portal'},
+    {x:5,z:4,plane:'top',to:{x:6,z:2,plane:'top'},kind:'portal'},
+    {x:6,z:2,plane:'top',to:{x:5,z:4,plane:'top'},kind:'portal'},
     {x:7,z:3,plane:'top',to:{x:7,z:4,plane:'under'},kind:'gate'},
     {x:7,z:4,plane:'under',to:{x:7,z:3,plane:'top'},kind:'gate'},
   ]:[];
+  // terraces: tile heights + stair/ladder edges (Monument Valley height play)
+  const H={},E=new Set();
+  const setH=(tiles,v)=>tiles.forEach(t=>{H[t[0]+','+t[1]]=v;});
+  const edge=(a,b)=>{E.add(edgeKey(a,b));E.add(edgeKey(b,a));};
+  if(n===1){
+    setH(rect(8,8,2,4),1.55);edge([7,3],[8,3]);
+    setH(rect(0,2,2,2),1.55);edge([1,3],[1,2]);
+  }else if(n===2){
+    setH(rect(0,2,2,2),1.55);edge([1,3],[1,2]);
+    setH([[7,3],[8,2],[8,3],[8,4]],1.55);edge([6,3],[7,3]);
+  }else if(n===3){
+    setH([[4,2],[4,3],[4,4],[6,2],[7,2],[7,3]],1.55);
+    setH([[8,2]],2.1);edge([7,2],[8,2]);edge([7,2],[7,3]);edge([6,2],[7,2]);
+  }else if(n===4){
+    setH(rect(0,2,2,2),1.55);edge([1,3],[1,2]);
+    setH(rect(8,8,2,4),1.55);edge([7,3],[8,3]);
+    setH([[6,2],[6,4]],1.55);edge([6,3],[6,2]);edge([7,4],[6,4]);
+  }else if(n===5){
+    setH([[7,2],[7,4],[7,3]],1.55);setH([[8,3]],2.1);
+    edge([6,2],[7,2]);edge([6,4],[7,4]);edge([6,3],[7,3]);edge([7,3],[8,3]);
+  }else if(n===6){
+    setH([[4,2],[4,3],[4,4],[6,2],[7,2],[6,3],[7,3]],1.55);
+    setH([[8,2],[8,3]],2.1);edge([7,2],[8,2]);
+  }else if(n===7){
+    setH([[6,2],[6,3],[6,4],[7,3]],1.55);
+    setH([[7,2],[7,4],[8,3]],2.1);
+    edge([6,2],[7,2]);edge([6,4],[7,4]);edge([6,3],[7,3]);edge([7,3],[8,3]);
+  }else if(n===8){
+    setH([[5,4],[6,2],[7,2],[7,3]],1.55);
+    setH([[8,2]],2.1);edge([5,3],[5,4]);edge([7,2],[8,2]);edge([7,2],[7,3]);
+  }
+  state.heights=H;state.edges=E;state.charY=1;
   state.cassettePos=(n===3||n===8)?[8,4]:[8,3];
   state.cassettePlane=(n===3||n===8)?'under':'top';
   titleEl.textContent=LEVEL_TITLES[n-1];
@@ -660,12 +771,12 @@ function buildWorld(){
   const n=state.level;
   // platforms
   if(n===3||n===6||n===8){
-    slab(world,LEFT.filter(t=>t[0]<3));
-    slab(world,LEFT.filter(t=>t[0]>=3));
-    slab(world,RIGHT);
-    slab(world,state.underTiles,-0.05,0.45,true);
+    slab(world,LEFT.filter(t=>t[0]<3),1,0.88,false,true);
+    slab(world,LEFT.filter(t=>t[0]>=3),1,0.88,false,true);
+    slab(world,RIGHT,1,0.88,false,true);
+    if(state.underTiles.length)slab(world,state.underTiles,-0.05,0.45,true);
     // underside dressing so the flipped world reads as a real map
-    [[6.2,3.2],[7.8,3.3],[6.3,4.8],[7.9,4.9],[7,5.2]].forEach(p=>{
+    if(state.underTiles.length)[[6.2,3.2],[7.8,3.3],[6.3,4.8],[7.9,4.9],[7,5.2]].forEach(p=>{
       const cord=new THREE.Mesh(new THREE.CylinderGeometry(0.012,0.012,0.55,5),M.dark);
       cord.position.set(p[0],-0.8,p[1]);world.add(cord);
       const lamp=new THREE.Mesh(new THREE.SphereGeometry(0.11,12,10),
@@ -674,15 +785,29 @@ function buildWorld(){
       const pl=new THREE.PointLight(0xffc98f,0.55,3.2);
       pl.position.set(p[0],-1.15,p[1]);world.add(pl);
     });
-    [[6.4,4.4],[8.3,3.6],[7.4,4.7]].forEach(p=>{
+    if(state.underTiles.length)[[6.4,4.4],[8.3,3.6],[7.4,4.7]].forEach(p=>{
       const crystal=new THREE.Mesh(new THREE.ConeGeometry(0.14,0.55,6),
         new THREE.MeshStandardMaterial({color:0x7fe0d4,emissive:0x1d5a52,roughness:0.25}));
       crystal.rotation.x=Math.PI;crystal.position.set(p[0],-0.82,p[1]);
       world.add(crystal);
     });
   }else{
-    slab(world,LEFT);slab(world,RIGHT);
+    slab(world,LEFT,1,0.88,false,true);slab(world,RIGHT,1,0.88,false,true);
   }
+  // stairs / ladders for every registered height edge
+  const seenEdge=new Set();
+  state.edges.forEach(k=>{
+    const [a,b]=k.split('>').map(s=>s.split(',').map(Number));
+    const pair=[a.join(','),b.join(',')].sort().join('|');
+    if(seenEdge.has(pair))return;seenEdge.add(pair);
+    const lo=tileH(a[0],a[1])<tileH(b[0],b[1])?a:b;
+    const hi=lo===a?b:a;
+    const dh=tileH(hi[0],hi[1])-tileH(lo[0],lo[1]);
+    const walk=walkableSet();
+    if(!walk.has(lo.join(','))&&state.level!==2&&state.level!==5&&state.level!==7)return;
+    if(dh>0.6)buildLadder(world,lo[0],lo[1],hi[0],hi[1]);
+    else buildStairs(world,lo[0],lo[1],hi[0],hi[1]);
+  });
   if(n===1)buildLevel1();
   else if(n===2)buildLevel2();
   else if(n===3)buildLevel3();
@@ -694,7 +819,7 @@ function buildWorld(){
   // cassette + character
   cassetteGroup=buildCassette();
   const under=state.cassettePlane==='under';
-  cassetteGroup.position.set(state.cassettePos[0],under?-1.25:1.55,state.cassettePos[1]);
+  cassetteGroup.position.set(state.cassettePos[0],under?-1.25:tileH(state.cassettePos[0],state.cassettePos[1])+0.55,state.cassettePos[1]);
   if(under){
     const beacon=new THREE.Mesh(new THREE.CylinderGeometry(0.16,0.3,1.6,16,1,true),
       new THREE.MeshBasicMaterial({color:0xffe9bb,transparent:true,opacity:0.28,
@@ -789,11 +914,11 @@ function buildLevel1(){
 function buildLevel2(){
   // pool house
   const ph=new THREE.Group();world.add(ph);
-  box(ph,4,1.85,0.72,3.4,2.6,1.3,
+  box(ph,3.7,1.6,0.45,2.2,2.0,1.05,
     [M.motelSide,M.motelSide,M.roof,M.poolHouse,M.poolHouse,M.motelSide]);
-  windowsOnBox(ph,4,1.85,0.72,3.4,2.6,1.3,4,2,true);
-  box(ph,4,3.26,0.72,3.68,0.22,1.58,M.roof);
-  box(ph,4,3.62,0.72,1.7,0.5,0.12,M.cream);
+  windowsOnBox(ph,3.7,1.6,0.45,2.2,2.0,1.05,3,2,true);
+  box(ph,3.7,2.7,0.45,2.48,0.22,1.3,M.roof);
+  box(ph,3.7,3.05,0.45,1.7,0.5,0.12,M.cream);
   const poolCanvas=document.createElement('canvas');
   poolCanvas.width=640;poolCanvas.height=192;
   const pg=poolCanvas.getContext('2d');
@@ -807,7 +932,7 @@ function buildLevel2(){
   [0.83,-0.83].forEach((zo,i)=>{
     const face=new THREE.Mesh(new THREE.PlaneGeometry(1.62,0.44),
       new THREE.MeshLambertMaterial({map:poolTex,emissive:0x335555,emissiveMap:poolTex}));
-    face.position.set(4,3.62,0.72+zo);
+    face.position.set(3.7,3.05,0.45+zo*0.75);
     if(i===1)face.rotation.y=Math.PI;
     ph.add(face);
   });
@@ -897,7 +1022,8 @@ function buildLevel2(){
   box(raftGroup,0,0.1,-0.38,0.9,0.08,0.12,M.tealDark,{kind:'raft'});
   box(raftGroup,0,0.1,0.38,0.9,0.08,0.12,M.tealDark,{kind:'raft'});
   // perspective plank (skewed until view is right)
-  plankMesh=box(world,7,1.06,3,1.15,0.1,0.55,M.wood);
+  plankMesh=box(world,7,1.28,3,1.15,0.1,0.55,M.wood.clone());
+  plankMesh.material.transparent=true;plankMesh.rotation.y=0.55;
   // props
   palm(world,0.05,2.05,-0.5,1.05);palm(world,6.05,4.25,0.55,0.9);
   lamp(world,2.3,2.25);lamp(world,6.25,2.3);
@@ -950,11 +1076,6 @@ function buildLevel3(){
   const dome=new THREE.Mesh(new THREE.SphereGeometry(0.62,20,12,0,Math.PI*2,0,Math.PI/2),M.teal);
   dome.position.set(4,3.35,1.15);dome.castShadow=true;col.add(dome);
   cyl(col,4,4.15,1.15,0.02,0.02,0.4,M.dark,6);
-  if(plankMesh){
-    const aligned=plankAligned();
-    plankMesh.rotation.y=aligned?0:0.5;
-    plankMesh.position.y=aligned?1.07:1.2;
-  }
   if(world&&world.userData.boats)
     world.userData.boats.forEach((b,i)=>{
       b.position.y=0.92+Math.sin(state.time*1.5+i*2.1)*0.035;
@@ -966,10 +1087,10 @@ function buildLevel3(){
     });
   // light beam link between banks
   beamMesh=new THREE.Mesh(new THREE.BoxGeometry(2.1,0.06,0.55),M.beam.clone());
-  beamMesh.position.set(3,1.03,3);world.add(beamMesh);
+  beamMesh.position.set(3,1.3,3);beamMesh.userData.baseY=1.3;world.add(beamMesh);
   // portals
   state.portals.forEach(p=>{
-    const y=p.plane==='under'?-0.55:1;
+    const y=p.plane==='under'?-0.55:tileH(p.x,p.z);
     const g=portalMesh(world,p.x,p.z,y,p.kind);
     if(p.plane==='under')g.rotation.x=Math.PI;
     portalGroups.push(g);
@@ -1030,11 +1151,11 @@ function buildRaft(){
 function buildBeam(a,b){
   const len=Math.hypot(b[0]-a[0],b[1]-a[1])+0.1;
   beamMesh=new THREE.Mesh(new THREE.BoxGeometry(len,0.06,0.55),M.beam.clone());
-  beamMesh.position.set((a[0]+b[0])/2,1.03,(a[1]+b[1])/2);world.add(beamMesh);
+  const by=(tileH(a[0],a[1])+tileH(b[0],b[1]))/2+0.03;beamMesh.position.set((a[0]+b[0])/2,by,(a[1]+b[1])/2);beamMesh.userData.baseY=by;world.add(beamMesh);
 }
 function buildPortals(){
   state.portals.forEach(p=>{
-    const y=p.plane==='under'?-0.55:1;
+    const y=p.plane==='under'?-0.55:tileH(p.x,p.z);
     const g=portalMesh(world,p.x,p.z,y,p.kind);
     if(p.plane==='under')g.rotation.x=Math.PI;
     portalGroups.push(g);
@@ -1069,7 +1190,9 @@ function buildLevel4(){
     const ba=a+Math.PI/8;
     bulb.position.set(Math.cos(ba)*1.55,Math.sin(ba)*1.55,0.07);wheel.add(bulb);
   }
-  cyl(signGroup,0,2.1,0,0.14,0.14,0.24,M.coral,14).rotation.x=Math.PI/2;
+  const hub=cyl(signGroup,0,2.1,0,0.3,0.3,0.3,M.coral,18);
+  hub.rotation.x=Math.PI/2;
+  hub.userData.kind='sign';interactives.push(hub);
   [-0.85,0.85].forEach(dx=>{
     const leg=cyl(signGroup,dx*0.55,1.0,0,0.05,0.06,2.3,M.dark,8);
     leg.rotation.z=dx>0?-0.42:0.42;
@@ -1094,7 +1217,8 @@ function buildLevel5(){
   for(let i=0;i<6;i++)[-1.45,1.45].forEach(dz=>
     cyl(world,2.75+i*0.5,0.55,3+dz,0.07,0.08,1.1,M.trunk,8));
   buildRaft();
-  plankMesh=box(world,7,1.06,3,1.15,0.1,0.55,M.wood);
+  plankMesh=box(world,7,1.28,3,1.15,0.1,0.55,M.wood.clone());
+  plankMesh.material.transparent=true;plankMesh.rotation.y=0.55;
   world.userData.boats=[];
   [[3.4,1.35,0xe2796b],[5.1,4.75,0x3d9a94]].forEach(b=>{
     const boat=new THREE.Group();boat.position.set(b[0],0.92,b[1]);
@@ -1160,7 +1284,8 @@ function buildLevel7(){
   box(world,1.0,0.35,3,3.4,0.7,3.4,M.motelSide,{cast:false});
   box(world,7.0,0.35,3,3.4,0.7,3.4,M.motelSide,{cast:false});
   buildBeam(state.links[0].a,state.links[0].b);
-  plankMesh=box(world,7,1.06,3,1.15,0.1,0.55,M.wood);
+  plankMesh=box(world,7,1.28,3,1.15,0.1,0.55,M.wood.clone());
+  plankMesh.material.transparent=true;plankMesh.rotation.y=0.55;
   // water tower
   cyl(world,0.55,2.3,2.2,0.52,0.58,1.15,M.tealDark,16);
   const cone=new THREE.Mesh(new THREE.ConeGeometry(0.62,0.5,16),M.roof);
@@ -1235,6 +1360,10 @@ function walkableSet(){
     extra.push([Math.round(state.raftX),3]);
   if(PLANK_LEVELS.includes(state.level)&&plankAligned())extra.push([7,3]);
   LEFT.concat(RIGHT).concat(extra).forEach(t=>s.add(t[0]+','+t[1]));
+  // the tile under the character's feet never vanishes: rotating the world
+  // away from the illusion angle while standing on the plank (or rotating
+  // the bridge / dragging the raft) must not trap the player
+  s.add(Math.round(state.char.x)+','+Math.round(state.char.z));
   return s;
 }
 function findPath(from,to){
@@ -1255,7 +1384,12 @@ function findPath(from,to){
       if(cur[0]===link.b[0]&&cur[1]===link.b[1])nb.push(link.a);
     });
     for(const n of nb)
-      if(walk.has(key(n))&&!prev.has(key(n))){prev.set(key(n),key(cur));queue.push(n);}
+      if(walk.has(key(n))&&!prev.has(key(n))&&
+         (state.plane==='under'||canStep(cur,n)||
+          state.links.some(l=>linkAligned(l)&&
+            ((cur[0]===l.a[0]&&cur[1]===l.a[1]&&n[0]===l.b[0]&&n[1]===l.b[1])||
+             (cur[0]===l.b[0]&&cur[1]===l.b[1]&&n[0]===l.a[0]&&n[1]===l.a[1])))))
+        {prev.set(key(n),key(cur));queue.push(n);}
   }
   return null;
 }
@@ -1277,7 +1411,9 @@ function tryWalkTo(tile){
 }
 function canRotate(){
   const cx=Math.round(state.char.x),cz=Math.round(state.char.z);
-  return !state.walking&&!(cx===4&&cz===3);
+  const onBridge=BRIDGE_LEVELS.includes(state.level)&&
+    bridgeTiles().some(t=>t[0]===cx&&t[1]===cz);
+  return !state.walking&&!onBridge;
 }
 function rotateBridge(){
   if(!canRotate())return;
@@ -1314,37 +1450,104 @@ function initAudio(){
   const hiss=ctx.createBufferSource();hiss.buffer=hissBuf;hiss.loop=true;
   const hissF=ctx.createBiquadFilter();hissF.type='highpass';hissF.frequency.value=3500;
   hiss.connect(hissF);hissF.connect(master);hiss.start();
-  const chords=[[57,60,64,71],[53,57,60,64],[48,55,59,62],[52,55,59,62]];
+  // Nightride-style chillwave: warm detuned pads, round pulsing bass,
+  // soft electronic drums, dreamy lead with dotted-eighth delay, tape hiss.
+  const chords=[[57,60,64,71],[53,57,60,64],[48,55,59,62],[50,57,60,66]];
+  const roots=[45,41,36,38];
+  const leadPhrase=[76,-1,72,-1,74,-1,71,-1,72,-1,-1,69,-1,71,-1,-1,
+                    77,-1,76,-1,72,-1,74,-1,76,-1,79,-1,76,-1,-1,-1];
   const mf=m=>440*Math.pow(2,(m-69)/12);
+  const BPM=92,stepDur=60/BPM/2; // eighth notes
+  // dotted-eighth delay for the lead
+  const delay=ctx.createDelay(1);delay.delayTime.value=stepDur*1.5;
+  const delayFb=ctx.createGain();delayFb.gain.value=0.38;
+  const delayF=ctx.createBiquadFilter();delayF.type='lowpass';delayF.frequency.value=2400;
+  const delayOut=ctx.createGain();delayOut.gain.value=0.5;
+  delay.connect(delayF);delayF.connect(delayFb);delayFb.connect(delay);
+  delay.connect(delayOut);delayOut.connect(master);delayOut.connect(verb);
   function pad(midi,t,dur,vol){
-    [0,4].forEach(det=>{
+    [-7,0,7].forEach(det=>{
       const o=ctx.createOscillator(),g=ctx.createGain(),f=ctx.createBiquadFilter();
-      o.type='sawtooth';o.frequency.value=mf(midi);o.detune.value=det-2;
-      f.type='lowpass';f.frequency.value=900;
+      o.type='sawtooth';o.frequency.value=mf(midi);o.detune.value=det;
+      f.type='lowpass';f.Q.value=0.6;
+      f.frequency.setValueAtTime(620,t);
+      f.frequency.linearRampToValueAtTime(1250,t+dur*0.5);
+      f.frequency.linearRampToValueAtTime(700,t+dur);
       g.gain.setValueAtTime(0.0001,t);
-      g.gain.exponentialRampToValueAtTime(vol,t+dur*0.35);
+      g.gain.exponentialRampToValueAtTime(vol,t+dur*0.3);
+      g.gain.setValueAtTime(vol,t+dur*0.75);
       g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
       o.connect(f);f.connect(g);g.connect(master);g.connect(verb);
       o.start(t);o.stop(t+dur+0.1);
     });
   }
-  function pluck(midi,t,vol){
-    const o=ctx.createOscillator(),g=ctx.createGain();
-    o.type='triangle';o.frequency.value=mf(midi);
+  function bassNote(midi,t,vol){
+    const o=ctx.createOscillator(),o2=ctx.createOscillator(),
+          g=ctx.createGain(),f=ctx.createBiquadFilter();
+    o.type='sine';o.frequency.value=mf(midi);
+    o2.type='triangle';o2.frequency.value=mf(midi+12);
+    f.type='lowpass';f.frequency.value=520;
     g.gain.setValueAtTime(vol,t);
-    g.gain.exponentialRampToValueAtTime(0.0001,t+1.4);
-    o.connect(g);g.connect(master);g.connect(verb);
-    o.start(t);o.stop(t+1.5);
+    g.gain.exponentialRampToValueAtTime(vol*0.35,t+stepDur*0.9);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+stepDur*1.05);
+    const g2=ctx.createGain();g2.gain.value=0.35;
+    o.connect(f);o2.connect(g2);g2.connect(f);f.connect(g);g.connect(master);
+    o.start(t);o.stop(t+stepDur*1.1);o2.start(t);o2.stop(t+stepDur*1.1);
+  }
+  function lead(midi,t,vol){
+    const o=ctx.createOscillator(),g=ctx.createGain(),f=ctx.createBiquadFilter();
+    o.type='triangle';o.frequency.value=mf(midi);
+    o.detune.setValueAtTime(-6,t);
+    o.detune.linearRampToValueAtTime(5,t+0.5); // tape wow
+    f.type='lowpass';f.frequency.value=2800;
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(vol,t+0.04);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+0.85);
+    o.connect(f);f.connect(g);g.connect(master);g.connect(delay);g.connect(verb);
+    o.start(t);o.stop(t+0.95);
+  }
+  function kick(t,vol){
+    const o=ctx.createOscillator(),g=ctx.createGain();
+    o.type='sine';
+    o.frequency.setValueAtTime(120,t);
+    o.frequency.exponentialRampToValueAtTime(44,t+0.16);
+    g.gain.setValueAtTime(vol,t);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+0.24);
+    o.connect(g);g.connect(master);o.start(t);o.stop(t+0.26);
+  }
+  function noiseHit(t,dur,vol,freq,type){
+    const len=Math.max(1,ctx.sampleRate*dur);
+    const buf2=ctx.createBuffer(1,len,ctx.sampleRate);
+    const d=buf2.getChannelData(0);
+    for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,1.6);
+    const src=ctx.createBufferSource();src.buffer=buf2;
+    const f=ctx.createBiquadFilter();f.type=type;f.frequency.value=freq;
+    const g=ctx.createGain();g.gain.value=vol;
+    src.connect(f);f.connect(g);g.connect(master);
+    if(type==='bandpass')g.connect(verb); // gated-reverb snare feel
+    src.start(t);
   }
   function schedule(){
     while(audio.nextTime<ctx.currentTime+1.2){
-      const bar=audio.step%4,t=audio.nextTime,barDur=60/74*4;
-      chords[bar].forEach(m=>pad(m,t,barDur*1.05,0.016));
-      pluck(chords[bar][2]+12,t+barDur*0.25,0.03);
-      pluck(chords[bar][3]+12,t+barDur*0.62,0.024);
-      if(intensity()>=1)pluck(chords[bar][0]-12,t,0.05);
-      if(intensity()>=2)pluck(chords[bar][1]+24,t+barDur*0.5,0.02);
-      audio.nextTime+=barDur;audio.step++;
+      const step=audio.step,t=audio.nextTime;
+      const bar=Math.floor(step/8)%4,s8=step%8;
+      const inten=intensity();
+      if(s8===0)chords[bar].forEach(m=>pad(m,t,stepDur*8.4,0.013));
+      if(inten>=1){
+        bassNote(roots[bar]+(s8===6?12:0),t,s8%2?0.05:0.075);
+        if(s8%2===0)kick(t,0.16);
+        if(s8===2||s8===6)noiseHit(t,0.16,0.055,1900,'bandpass');
+        noiseHit(t,0.045,s8%2?0.016:0.008,8200,'highpass');
+      }else if(s8===0){
+        bassNote(roots[bar],t,0.06);
+      }
+      if(inten>=2){
+        const note=leadPhrase[step%32];
+        if(note>0)lead(note,t,0.045);
+      }else if(s8===4){
+        lead(chords[bar][3]+12,t,0.02);
+      }
+      audio.nextTime+=stepDur;audio.step++;
     }
   }
   audio.timer=setInterval(schedule,300);schedule();
@@ -1388,6 +1591,7 @@ function toggleSound(){
   audio.master.gain.linearRampToValueAtTime(state.soundOn?0.9:0,audio.ctx.currentTime+0.8);
   document.getElementById('soundBtn').textContent=state.soundOn?'♪':'♪̸';
 }
+document.getElementById('coffeeBtn').addEventListener('click',()=>window.Coffee.open());
 document.getElementById('soundBtn').addEventListener('click',toggleSound);
 document.getElementById('resetBtn').addEventListener('click',()=>setupLevel(state.level));
 
@@ -1401,11 +1605,54 @@ function pointerGround(e){
   const pt=new THREE.Vector3();
   return raycaster.ray.intersectPlane(groundPlane,pt)?pt:null;
 }
-function pointerHit(e){
+function pointerTile(e){
+  // intersect the ray with every walkable tile's actual top surface and
+  // take the nearest hit inside that tile's bounds — tapping a raised
+  // terrace (or the cassette on it) lands on that tile, never on the
+  // higher/lower tile the ray happens to cross first in plane order
   const ndc=new THREE.Vector2((e.clientX/W)*2-1,-(e.clientY/H)*2+1);
   raycaster.setFromCamera(ndc,camera);
-  const hits=raycaster.intersectObjects(interactives,false);
+  let best=null,bestScore=Infinity;
+  walkableSet().forEach(k=>{
+    const t=k.split(',').map(Number);
+    const th=tileH(t[0],t[1]);
+    groundPlane.constant=-th;
+    const pt=new THREE.Vector3();
+    if(!raycaster.ray.intersectPlane(groundPlane,pt))return;
+    if(Math.abs(pt.x-t[0])>0.52||Math.abs(pt.z-t[1])>0.52)return;
+    // a diagonal terrace can occlude the tile behind it; among surface
+    // hits pick the tile whose projected centre is nearest the tap
+    const c=new THREE.Vector3(t[0],th,t[1]).project(camera);
+    const score=Math.hypot((c.x+1)/2*W-e.clientX,(1-c.y)/2*H-e.clientY);
+    if(score<bestScore){bestScore=score;best={tile:t,pt};}
+  });
+  if(best)return best;
+  const g=pointerGround(e);
+  return g?{tile:[Math.round(g.x),Math.round(g.z)],pt:g}:null;
+}
+function pointerHits(e){
+  const ndc=new THREE.Vector2((e.clientX/W)*2-1,-(e.clientY/H)*2+1);
+  raycaster.setFromCamera(ndc,camera);
+  // ignore portals/cassette on the other plane: their rings can lie on
+  // the same ray as the target on this plane and steal the tap
+  return raycaster.intersectObjects(interactives,false).filter(hit=>{
+    const u=hit.object.userData;
+    if(u.kind==='goto')return u.plane===state.plane;
+    if(u.kind==='cassette')return state.cassettePlane===state.plane;
+    return true;
+  });
+}
+function pointerHit(e){
+  const hits=pointerHits(e);
   return hits.length?hits[0].object.userData.kind:null;
+}
+function pointerHitTile(e){
+  const hits=pointerHits(e);
+  if(!hits.length)return null;
+  const u=hits[0].object.userData;
+  if(u.kind==='goto')return u.tile;
+  if(u.kind==='cassette')return state.cassettePos;
+  return null;
 }
 let panX=0,panY=0,camShift=new THREE.Vector3();
 function placeCamera(viewAngle){
@@ -1470,6 +1717,9 @@ canvas.addEventListener('pointerdown',e=>{
   if(state.transition>0)return;
   if(state.levelComplete)return;
   const kind=pointerHit(e);
+  if(kind==='goto'||kind==='cassette'){
+    press={type:'goto',x:e.clientX,y:e.clientY,tile:pointerHitTile(e)};return;
+  }
   if(kind==='sign'&&canRotate()){
     const g=pointerGround(e);
     const ang=Math.atan2(g.z-PIVOT[1],g.x-PIVOT[0])/D2R;
@@ -1546,9 +1796,20 @@ function endPointer(e){
   if(press){
     const pr=press;press=null;
     if(pr.type==='raft'){tryWalkTo([Math.round(state.raftX),3]);return;}
-    const g=pointerGround({clientX:pr.x,clientY:pr.y});
-    if(!g)return;
-    const tile=[Math.round(g.x),Math.round(g.z)];
+    if(pr.type==='goto'&&pr.tile){tryWalkTo(pr.tile);return;}
+    const hit=pointerTile({clientX:pr.x,clientY:pr.y});
+    if(!hit)return;
+    const g=hit.pt;
+    let tile=hit.tile;
+    if(!walkableSet().has(tile[0]+','+tile[1])){
+      let best=null,bd=1.35;
+      walkableSet().forEach(k=>{
+        const t=k.split(',').map(Number);
+        const d=Math.hypot(t[0]-g.x,t[1]-g.z);
+        if(d<bd){bd=d;best=t;}
+      });
+      if(best)tile=best;
+    }
     if(pr.type==='bridge'){
       if(walkableSet().has(tile[0]+','+tile[1]))tryWalkTo(tile);
       else rotateBridge();
@@ -1621,7 +1882,10 @@ function updateCharMesh(dt){
     charGroup.userData.arms[1].rotation.x=swing*0.7;
   }
   const raftBob=state.onRaft?Math.sin(state.time*1.9)*0.03:0;
-  charGroup.position.set(state.char.x,(under?-0.62:1)+ (under?-bob:bob)+raftBob,state.char.z);
+  const targetY=under?-0.62:(state.onRaft?1:tileH(Math.round(state.char.x),Math.round(state.char.z)));
+  state.charY+=(targetY-state.charY)*Math.min(1,(dt||0.016)*5.5);
+  if(Math.abs(targetY-state.charY)<0.005)state.charY=targetY;
+  charGroup.position.set(state.char.x,state.charY+(under?-bob:bob)+raftBob,state.char.z);
   charGroup.rotation.x=under?Math.PI:0;
   const s=state.charScale;
   charGroup.scale.set(s,s,s);
@@ -1736,19 +2000,29 @@ function frame(now){
         (state.raftX-2.85)/2.3,0.5);
     }
   }
+  // perspective plank: skewed ghost until the view aligns, then it
+  // visibly snaps solid between the stairs and the cassette terrace
+  if(plankMesh){
+    let diff=Math.abs(((state.viewAngle-90)%360+540)%360-180);
+    const align=clamp(1-diff/70,0,1);
+    plankMesh.rotation.y=(1-align)*0.55;
+    plankMesh.position.y=lerp(1.28,tileH(7,3)-0.04,align);
+    plankMesh.material.opacity=0.45+0.55*align;
+  }
   // light beam link
   if(beamMesh){
     let diff=Math.abs(((state.viewAngle-90)%360+540)%360-180);
     const align=clamp(1-diff/80,0,1);
     beamMesh.material.opacity=0.08+0.55*align;
-    beamMesh.position.y=1.03-(1-align)*0.35;
+    beamMesh.position.y=(beamMesh.userData.baseY||1.03)-(1-align)*0.35;
     beamMesh.rotation.z=(1-align)*0.18;
   }
   portalGroups.forEach((g,i)=>{
     g.userData.spin.forEach((m,j)=>{m.rotation.z=state.time*(j? -1.6:0.7)+i;});
   });
   if(cassetteGroup&&!state.collected){
-    cassetteGroup.position.y=(state.cassettePlane==='under'?-1.25:1.55)+
+    cassetteGroup.position.y=(state.cassettePlane==='under'?-1.25:
+      tileH(state.cassettePos[0],state.cassettePos[1])+0.55)+
       Math.sin(state.time*2.1)*0.07;
     cassetteGroup.rotation.y=Math.sin(state.time*1.3)*0.25;
   }
@@ -1759,6 +2033,7 @@ function frame(now){
     if(tp.t>=0.5&&!tp.moved){
       tp.moved=true;
       state.char.x=tp.to.x;state.char.z=tp.to.z;state.plane=tp.to.plane;
+      state.charY=tp.to.plane==='under'?-0.62:tileH(tp.to.x,tp.to.z);
       state.portalArm=false;
       // turn the world so the destination is facing the player
       if(tp.kind==='gate'){
@@ -1853,5 +2128,31 @@ function frame(now){
   renderer.autoClear=true;
 }
 resize();
-setupLevel(1);
+// debug hooks for local screenshot testing (?level=4&view=90&flip=1)
+window.__game={state,setupLevel,
+  project(x,y,z){
+    placeCamera(state.viewAngle);
+    const s=new THREE.Vector3(x,y,z).project(camera);
+    return {x:(s.x+1)/2*W,y:(1-s.y)/2*H};
+  },
+  projectAt(x,y,z,view){
+    placeCamera(view);
+    const s=new THREE.Vector3(x,y,z).project(camera);
+    placeCamera(state.viewAngle);
+    return {x:(s.x+1)/2*W,y:(1-s.y)/2*H};
+  },
+  projectTile(x,z){
+    const y=state.plane==='under'?-0.62:tileH(x,z);
+    return window.__game.project(x,y,z);
+  },
+  tileH,walkable:()=>[...walkableSet()],
+  hitAt(x,y){return pointerHit({clientX:x,clientY:y});},
+  hitTileAt(x,y){return pointerHitTile({clientX:x,clientY:y});},
+  tileAt(x,y){const r=pointerTile({clientX:x,clientY:y});return r&&r.tile;},
+};
+const _q=new URLSearchParams(location.search);
+setupLevel(clamp(parseInt(_q.get('level')||'1',10)||1,1,8));
+if(_q.get('view')){state.viewAngle=state.viewTarget=parseFloat(_q.get('view'))||0;}
+if(_q.get('flip')){state.flip=state.flipTarget=1;state.plane='under';}
+if(_q.get('fast')){renderer.setPixelRatio(0.55);resize();}
 requestAnimationFrame(frame);
