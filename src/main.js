@@ -2157,6 +2157,30 @@ if(_q.get('flip')){state.flip=state.flipTarget=1;state.plane='under';}
 if(_q.get('fast')){renderer.setPixelRatio(0.55);resize();}
 requestAnimationFrame(frame);
 
+/* Stáhnout aktuální verzi hry jako jeden HTML soubor.
+   Na webu stáhne čerstvý index.html ze serveru (mimo offline cache),
+   z lokálního souboru uloží právě běžící verzi. */
+window.downloadCurrentVersion = async function(filename){
+  let html = null;
+  if (location.protocol.startsWith("http")) {
+    try {
+      const url = new URL("index.html", location.href);
+      url.searchParams.set("stahnout", Date.now());
+      const res = await fetch(url, {cache: "no-store"});
+      if (res.ok) html = await res.text();
+    } catch(e) {}
+  }
+  if (!html) html = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+  const blob = new Blob([html], {type: "text/html;charset=utf-8"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+};
+
+document.getElementById('downloadBtn').addEventListener('click',()=>window.downloadCurrentVersion('posledni-kazeta.html'));
 // PWA install button (shown only when the browser offers installation)
 let installPrompt=null;
 addEventListener('beforeinstallprompt',e=>{

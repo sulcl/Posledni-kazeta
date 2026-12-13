@@ -1,5 +1,5 @@
 // Poslední kazeta service worker: cache-first offline shell.
-const CACHE='posledni-kazeta-v2';
+const CACHE='posledni-kazeta-v3';
 const ASSETS=['./','index.html','manifest.webmanifest','icon.svg'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()));
@@ -10,6 +10,7 @@ self.addEventListener('activate',e=>{
 });
 self.addEventListener('fetch',e=>{
   if(e.request.method!=='GET')return;
+  if(new URL(e.request.url).searchParams.has('stahnout'))return;
   e.respondWith(
     caches.match(e.request,{ignoreSearch:true}).then(hit=>hit||
       fetch(e.request).then(res=>{
