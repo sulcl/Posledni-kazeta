@@ -2156,3 +2156,10 @@ if(_q.get('view')){state.viewAngle=state.viewTarget=parseFloat(_q.get('view'))||
 if(_q.get('flip')){state.flip=state.flipTarget=1;state.plane='under';}
 if(_q.get('fast')){renderer.setPixelRatio(0.55);resize();}
 requestAnimationFrame(frame);
+
+// PWA: offline install (only on http/https, not file://)
+if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
+  window.addEventListener('load',()=>{
+    navigator.serviceWorker.register('sw.js').catch(()=>{});
+  });
+}
