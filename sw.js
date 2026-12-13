@@ -1,5 +1,5 @@
 // Poslední kazeta service worker: cache-first offline shell.
-const CACHE='posledni-kazeta-v1';
+const CACHE='posledni-kazeta-v2';
 const ASSETS=['./','index.html','manifest.webmanifest','icon.svg'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()));

@@ -2157,6 +2157,23 @@ if(_q.get('flip')){state.flip=state.flipTarget=1;state.plane='under';}
 if(_q.get('fast')){renderer.setPixelRatio(0.55);resize();}
 requestAnimationFrame(frame);
 
+// PWA install button (shown only when the browser offers installation)
+let installPrompt=null;
+addEventListener('beforeinstallprompt',e=>{
+  e.preventDefault();installPrompt=e;
+  document.getElementById('installBtn').hidden=false;
+});
+document.getElementById('installBtn').addEventListener('click',async()=>{
+  if(!installPrompt)return;
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt=null;
+  document.getElementById('installBtn').hidden=true;
+});
+addEventListener('appinstalled',()=>{
+  installPrompt=null;
+  document.getElementById('installBtn').hidden=true;
+});
 // PWA: offline install (only on http/https, not file://)
 if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
   window.addEventListener('load',()=>{
