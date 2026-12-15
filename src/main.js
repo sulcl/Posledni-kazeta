@@ -2180,7 +2180,7 @@ window.downloadCurrentVersion = async function(filename){
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
 };
 
-document.getElementById('downloadBtn').addEventListener('click',()=>window.downloadCurrentVersion('posledni-kazeta.html'));
+document.getElementById('downloadBtn').addEventListener('click',()=>{if(window.Mereni)Mereni.udalost('stazeni-zalohy');window.downloadCurrentVersion('posledni-kazeta.html');});
 // PWA install button (shown only when the browser offers installation)
 let installPrompt=null;
 addEventListener('beforeinstallprompt',e=>{

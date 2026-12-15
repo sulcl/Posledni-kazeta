@@ -19,7 +19,9 @@
     ".coffee-open{display:block;width:100%;margin:14px 0 8px;padding:15px;border:none;border-radius:999px;background:#7d9b76;color:#fff;font-size:17px;font-weight:700;cursor:pointer;font-family:inherit}"+
     ".coffee-row{display:flex;gap:8px}"+
     ".coffee-row button{flex:1;padding:12px;border:2px solid #e8d9bd;border-radius:999px;background:#fff;font-size:15px;font-weight:600;color:#3f3428;cursor:pointer;font-family:inherit}"+
-    ".coffee-note{margin-top:12px;font-size:13px;color:#a08c6d;line-height:1.4}";
+    ".coffee-note{margin-top:12px;font-size:13px;color:#a08c6d;line-height:1.4}"+
+    /* panel je svetly, formular napadu tmavy: odkaz musi byt citelny na kremovem pozadi */
+    ".coffee-box #napady-odkaz button{color:#6d5f4a !important}";
     document.head.appendChild(style);
     ov=el('<div class="coffee-ov" role="dialog" aria-label="Kup mi kafe"><div class="coffee-box">'+
       '<h2>☕ Kup mi kafe</h2>'+
@@ -32,10 +34,12 @@
       '<div class="coffee-row"><button class="coffee-copy">Kopírovat číslo účtu</button>'+
       '<button class="coffee-close">Zavřít</button></div>'+
       '<div id="dalsi-aplikace" style="margin-top:18px"></div>'+
+      '<div id="napady-odkaz" style="text-align:center;margin-top:8px"></div>'+
       '<div class="coffee-note">QR kód můžeš i naskenovat bankovní aplikací z jiného zařízení, nebo ho v ní načíst z galerie.</div>'+
       '</div></div>');
     document.body.appendChild(ov);
     if(window.MojeAplikace)MojeAplikace.render(ov.querySelector("#dalsi-aplikace"),{self:"posledni-kazeta",theme:"light"});
+    if(window.Napady)Napady.render(ov.querySelector("#napady-odkaz"),{app:"posledni-kazeta",verze:"__VERZE__",theme:"tmava"});
     var img=ov.querySelector(".coffee-qr");
     function setAmt(a){amount=a;img.src=QR[a];
       ov.querySelectorAll("[data-amt]").forEach(function(b){b.classList.toggle("on",+b.dataset.amt===a);});}

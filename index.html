@@ -85,6 +85,367 @@
 <div id="hint">Ťukni na místo, kam má postava dojít.</div>
 <div id="vhs"><div class="leak"></div><div class="chrom"></div><div class="scan"></div><div class="grain"></div><div class="band"></div><div class="vig"></div></div>
 <div id="fade"></div>
+<script>/* Anonymní měření používání — společný snippet pro všechny aplikace.
+   Počítá spuštění, instalace a stažení zálohy. Žádná jména, žádné cookies,
+   žádný fingerprinting: zařízení je náhodné ID v localStorage.
+   OFFLINE: události se ukládají do fronty v localStorage a odešlou se při
+   příštím připojení; server je započítá ke dni, kdy skutečně proběhly,
+   a duplicity pozná podle ID události.
+   Snippet nikdy nesmí rozbít aplikaci ani zdržovat spuštění — všechno je
+   v try/catch a odesílání běží až po načtení, na pozadí.
+   Respektuje Do Not Track (pak neměří vůbec).
+   Použití:
+     Mereni.init({ app: 'vzory', verze: '2.1' });
+     Mereni.udalost('stazeni-zalohy');   // z tlačítka zálohy
+   Instalace se hlásí sama přes událost appinstalled. */
+(function () {
+  if (window.Mereni) return;
+  var ENDPOINT = 'https://mereni-aplikaci.ludek-sulc.workers.dev/udalost';
+  var KLIC_ID = 'mereni-zarizeni-v1';
+  var KLIC_FRONTA = 'mereni-fronta-v1';
+  var MAX_FRONTA = 200;
+  var nastaveni = null;
+  var odesilaSe = false;
+
+  function noveId() {
+    try {
+      if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    } catch (e) {}
+    return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+  }
+  function uloz(klic, hodnota) {
+    try { localStorage.setItem(klic, hodnota); } catch (e) {}
+  }
+  function nacti(klic) {
+    try { return localStorage.getItem(klic); } catch (e) { return null; }
+  }
+  function idZarizeni() {
+    var id = nacti(KLIC_ID);
+    if (!id) { id = noveId(); uloz(KLIC_ID, id); }
+    return id;
+  }
+  function fronta() {
+    try {
+      var f = JSON.parse(nacti(KLIC_FRONTA) || '[]');
+      return Array.isArray(f) ? f : [];
+    } catch (e) { return []; }
+  }
+  function ulozFrontu(f) { uloz(KLIC_FRONTA, JSON.stringify(f.slice(-MAX_FRONTA))); }
+  function rezim() {
+    try {
+      if (window.matchMedia && matchMedia('(display-mode: standalone)').matches) return 'instalovana';
+      if (navigator.standalone) return 'instalovana';
+    } catch (e) {}
+    return 'prohlizec';
+  }
+  function typZarizeni() {
+    try {
+      var sirka = Math.min(screen.width || 0, screen.height || 0);
+      var dotyk = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+      if (!dotyk) return 'pocitac';
+      return sirka >= 600 ? 'tablet' : 'mobil';
+    } catch (e) { return 'neznamy'; }
+  }
+  function zakazano() {
+    try { return navigator.doNotTrack === '1' || window.doNotTrack === '1'; } catch (e) { return false; }
+  }
+
+  function zaznamenej(typ) {
+    try {
+      if (!nastaveni || zakazano()) return;
+      var f = fronta();
+      f.push({
+        id: noveId(), app: nastaveni.app, typ: typ, cas: Date.now(),
+        zarizeni: idZarizeni(), verze: nastaveni.verze || 'neznama',
+        rezim: rezim(), zarizeniTyp: typZarizeni(),
+      });
+      ulozFrontu(f);
+      posli();
+    } catch (e) {}
+  }
+
+  function posli() {
+    try {
+      if (odesilaSe || !nastaveni || zakazano()) return;
+      var endpoint = nastaveni.endpoint || ENDPOINT;
+      if (endpoint.indexOf('NAHRADIT') !== -1) return; // Worker ještě není nasazený
+      var f = fronta();
+      if (!f.length) return;
+      var davka = f.slice(0, 50);
+      odesilaSe = true;
+      fetch(endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain' },
+        body: JSON.stringify({ udalosti: davka }),
+        keepalive: true,
+        credentials: 'omit',
+      }).then(function (r) {
+        odesilaSe = false;
+        if (r && r.ok) {
+          var odeslana = {};
+          davka.forEach(function (u) { odeslana[u.id] = 1; });
+          ulozFrontu(fronta().filter(function (u) { return !odeslana[u.id]; }));
+          if (fronta().length) posli();
+        }
+      }).catch(function () { odesilaSe = false; /* zůstává ve frontě na příště */ });
+    } catch (e) { odesilaSe = false; }
+  }
+
+  /* Při zavírání stránky ještě zkusit beacon; frontu nemažeme, server
+     duplicity deduplikuje podle ID události a příští spuštění frontu vyčistí. */
+  function posliBeacon() {
+    try {
+      if (!nastaveni || zakazano()) return;
+      var endpoint = nastaveni.endpoint || ENDPOINT;
+      if (endpoint.indexOf('NAHRADIT') !== -1) return;
+      var f = fronta();
+      if (!f.length || !navigator.sendBeacon) return;
+      navigator.sendBeacon(endpoint,
+        new Blob([JSON.stringify({ udalosti: f.slice(0, 50) })], { type: 'text/plain' }));
+    } catch (e) {}
+  }
+
+  window.Mereni = {
+    init: function (opts) {
+      try {
+        if (!opts || !opts.app || nastaveni) return;
+        nastaveni = opts;
+        window.addEventListener('appinstalled', function () { zaznamenej('instalace'); });
+        window.addEventListener('online', posli);
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'hidden') posliBeacon();
+        });
+        window.addEventListener('pagehide', posliBeacon);
+        /* Spuštění zaznamenat hned (správný čas), odeslání až po načtení. */
+        zaznamenej('spusteni');
+      } catch (e) {}
+    },
+    udalost: function (typ) {
+      if (typ === 'stazeni-zalohy' || typ === 'instalace') zaznamenej(typ);
+    },
+    /* Jen pro testy a ladění. */
+    _fronta: fronta,
+    _posli: posli,
+  };
+})();
+
+Mereni.init({app:'posledni-kazeta',verze:'1.0.1'});
+</script>
+<script>/* Nápady a připomínky — společný snippet pro všechny aplikace.
+   Nenápadný odkaz „💡 Nápad nebo připomínka“ otevře krátký formulář.
+   Žádné povinné jméno ani e-mail, kontakt je dobrovolný.
+   OFFLINE: zpráva se uloží do fronty v localStorage a odešle se při
+   příštím připojení; server duplicity pozná podle ID zprávy.
+   Anti-spam: honeypot skryté pole + limity na serveru. Žádná IP adresa
+   se neukládá, zařízení je totéž náhodné ID jako u měření.
+   Použití:
+     Napady.render(kontejner, { app: 'vzory', verze: '2.2', theme: 'svetla' });
+   theme: 'svetla' (výchozí) nebo 'tmava'. */
+(function () {
+  if (window.Napady) return;
+  var ENDPOINT = 'https://mereni-aplikaci.ludek-sulc.workers.dev/zprava';
+  var KLIC_ID = 'mereni-zarizeni-v1';
+  var KLIC_FRONTA = 'napady-fronta-v1';
+  var MAX_FRONTA = 20;
+
+  function noveId() {
+    try {
+      if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    } catch (e) {}
+    return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+  }
+  function uloz(klic, hodnota) { try { localStorage.setItem(klic, hodnota); } catch (e) {} }
+  function nacti(klic) { try { return localStorage.getItem(klic); } catch (e) { return null; } }
+  function idZarizeni() {
+    var id = nacti(KLIC_ID);
+    if (!id) { id = noveId(); uloz(KLIC_ID, id); }
+    return id;
+  }
+  function fronta() {
+    try {
+      var f = JSON.parse(nacti(KLIC_FRONTA) || '[]');
+      return Array.isArray(f) ? f : [];
+    } catch (e) { return []; }
+  }
+  function ulozFrontu(f) { uloz(KLIC_FRONTA, JSON.stringify(f.slice(-MAX_FRONTA))); }
+
+  var odesilaSe = false;
+  function posliFrontu(hotovo) {
+    try {
+      if (odesilaSe) { if (hotovo) hotovo(false); return; }
+      var f = fronta();
+      if (!f.length) { if (hotovo) hotovo(true); return; }
+      var davka = f.slice(0, 10);
+      odesilaSe = true;
+      fetch(ENDPOINT, {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain' },
+        body: JSON.stringify({ zpravy: davka }),
+        keepalive: true,
+        credentials: 'omit',
+      }).then(function (r) {
+        odesilaSe = false;
+        if (r && r.ok) {
+          var odeslana = {};
+          davka.forEach(function (z) { odeslana[z.id] = 1; });
+          ulozFrontu(fronta().filter(function (z) { return !odeslana[z.id]; }));
+          if (hotovo) hotovo(true);
+          if (fronta().length) posliFrontu(null);
+        } else if (hotovo) hotovo(false);
+      }).catch(function () { odesilaSe = false; if (hotovo) hotovo(false); });
+    } catch (e) { odesilaSe = false; if (hotovo) hotovo(false); }
+  }
+
+  function el(tag, styl, text) {
+    var e = document.createElement(tag);
+    if (styl) e.setAttribute('style', styl);
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function otevriFormular(nastaveni) {
+    var tmava = nastaveni.theme === 'tmava';
+    var pozadi = tmava ? '#241d33' : '#fffdf8';
+    var text = tmava ? '#f2ecff' : '#3f3428';
+    var tichy = tmava ? '#b7a8d9' : '#8a7a63';
+    var ramecek = tmava ? '#4a3d6b' : '#e5dcc9';
+    var vstupPozadi = tmava ? '#171126' : '#ffffff';
+
+    var overlay = el('div', 'position:fixed;inset:0;background:rgba(30,22,45,.55);z-index:99999;' +
+      'display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box');
+    var karta = el('div', 'background:' + pozadi + ';color:' + text + ';border:1px solid ' + ramecek +
+      ';border-radius:20px;padding:22px;width:min(94vw,420px);max-height:92vh;overflow:auto;' +
+      'box-shadow:0 18px 50px rgba(0,0,0,.35);font-family:system-ui,sans-serif;box-sizing:border-box');
+    overlay.appendChild(karta);
+
+    function zavri() { try { overlay.remove(); } catch (e) { overlay.style.display = 'none'; } }
+    overlay.addEventListener('click', function (ev) { if (ev.target === overlay) zavri(); });
+
+    var hlavicka = el('div', 'display:flex;justify-content:space-between;align-items:center;margin-bottom:4px');
+    hlavicka.appendChild(el('h2', 'font-size:19px;margin:0', '💡 Nápad nebo připomínka'));
+    var zavritBtn = el('button', 'border:0;background:transparent;color:' + tichy +
+      ';font-size:22px;line-height:1;cursor:pointer;padding:4px 8px', '×');
+    zavritBtn.type = 'button';
+    zavritBtn.setAttribute('aria-label', 'Zavřít');
+    zavritBtn.addEventListener('click', zavri);
+    hlavicka.appendChild(zavritBtn);
+    karta.appendChild(hlavicka);
+    karta.appendChild(el('p', 'color:' + tichy + ';font-size:13.5px;margin:0 0 14px;line-height:1.45',
+      'Napiš, co by aplikaci vylepšilo, co nefunguje, nebo co se ti líbí. Nepiš prosím osobní údaje.'));
+
+    var typy = el('div', 'display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap');
+    var zvolenyTyp = 'napad';
+    var typTlacitka = {};
+    [['napad', '💡 Nápad'], ['chyba', '🐞 Chyba'], ['pochvala', '❤️ Pochvala']].forEach(function (par) {
+      var b = el('button', '', par[1]);
+      b.type = 'button';
+      b.dataset.typ = par[0];
+      function styl() {
+        var aktivni = zvolenyTyp === par[0];
+        b.setAttribute('style', 'border:1.5px solid ' + (aktivni ? '#7d9b76' : ramecek) +
+          ';background:' + (aktivni ? (tmava ? '#2e4030' : '#eef4e9') : vstupPozadi) +
+          ';color:' + text + ';border-radius:999px;padding:8px 14px;font-size:14px;cursor:pointer');
+      }
+      b.addEventListener('click', function () {
+        zvolenyTyp = par[0];
+        Object.keys(typTlacitka).forEach(function (k) { typTlacitka[k](); });
+      });
+      typTlacitka[par[0]] = styl;
+      styl();
+      typy.appendChild(b);
+    });
+    karta.appendChild(typy);
+
+    var poleStyl = 'width:100%;box-sizing:border-box;padding:12px;border:1.5px solid ' + ramecek +
+      ';border-radius:12px;font-size:16px;background:' + vstupPozadi + ';color:' + text +
+      ';font-family:inherit;margin-bottom:10px';
+    var zpravaPole = el('textarea', poleStyl + ';min-height:110px;resize:vertical');
+    zpravaPole.maxLength = 1000;
+    zpravaPole.placeholder = 'Tvoje zpráva…';
+    zpravaPole.setAttribute('aria-label', 'Tvoje zpráva');
+    karta.appendChild(zpravaPole);
+
+    var kontaktPole = el('input', poleStyl);
+    kontaktPole.type = 'text';
+    kontaktPole.maxLength = 120;
+    kontaktPole.placeholder = 'Kontakt pro odpověď (nepovinné)';
+    kontaktPole.setAttribute('aria-label', 'Kontakt pro odpověď, nepovinné');
+    karta.appendChild(kontaktPole);
+
+    /* Honeypot: lidé ho nevidí, roboti ho vyplní. */
+    var med = el('input', 'position:absolute;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0');
+    med.type = 'text';
+    med.name = 'web';
+    med.tabIndex = -1;
+    med.setAttribute('autocomplete', 'off');
+    med.setAttribute('aria-hidden', 'true');
+    karta.appendChild(med);
+
+    var stav = el('p', 'font-size:14px;margin:2px 0 10px;min-height:20px;color:' + tichy, '');
+    karta.appendChild(stav);
+
+    var odeslat = el('button', 'width:100%;padding:13px;border:0;border-radius:12px;background:#7d9b76;' +
+      'color:#fff;font-size:16px;font-weight:650;cursor:pointer', 'Odeslat');
+    odeslat.type = 'button';
+    odeslat.addEventListener('click', function () {
+      var textZpravy = (zpravaPole.value || '').trim();
+      if (!textZpravy) {
+        stav.textContent = 'Nejdřív prosím napiš zprávu.';
+        zpravaPole.focus();
+        return;
+      }
+      var zprava = {
+        id: noveId(), app: nastaveni.app, typ: zvolenyTyp,
+        text: textZpravy.slice(0, 1000),
+        kontakt: (kontaktPole.value || '').trim().slice(0, 120),
+        verze: nastaveni.verze || 'neznama', cas: Date.now(),
+        zarizeni: idZarizeni(), web: med.value || '',
+      };
+      var f = fronta();
+      f.push(zprava);
+      ulozFrontu(f);
+      odeslat.disabled = true;
+      stav.textContent = 'Odesílám…';
+      posliFrontu(function (odeslano) {
+        karta.innerHTML = '';
+        karta.appendChild(el('h2', 'font-size:19px;margin:0 0 8px', 'Děkuji! 💚'));
+        karta.appendChild(el('p', 'color:' + tichy + ';font-size:14.5px;line-height:1.5;margin:0 0 16px',
+          odeslano ? 'Zpráva odešla. Každý nápad pomáhá aplikaci vylepšit.'
+                   : 'Zpráva je uložená a odešle se sama, jakmile budeš online.'));
+        var ok = el('button', 'width:100%;padding:13px;border:0;border-radius:12px;background:#7d9b76;' +
+          'color:#fff;font-size:16px;font-weight:650;cursor:pointer', 'Zavřít');
+        ok.type = 'button';
+        ok.addEventListener('click', zavri);
+        karta.appendChild(ok);
+      });
+    });
+    karta.appendChild(odeslat);
+    document.body.appendChild(overlay);
+    try { zpravaPole.focus(); } catch (e) {}
+  }
+
+  window.Napady = {
+    render: function (kontejner, nastaveni) {
+      try {
+        if (!kontejner || !nastaveni || !nastaveni.app) return;
+        var tmava = nastaveni.theme === 'tmava';
+        var odkaz = el('button', 'border:0;background:transparent;cursor:pointer;font:inherit;' +
+          'font-size:14px;padding:10px 6px;color:' + (tmava ? '#cdbcf2' : '#6d5f4a') +
+          ';text-decoration:underline;text-underline-offset:3px', '💡 Nápad nebo připomínka');
+        odkaz.type = 'button';
+        odkaz.addEventListener('click', function () { otevriFormular(nastaveni); });
+        kontejner.appendChild(odkaz);
+        /* Doslat případné offline zprávy z minula. */
+        posliFrontu(null);
+        window.addEventListener('online', function () { posliFrontu(null); });
+      } catch (e) {}
+    },
+    /* Jen pro testy a ladění. */
+    _fronta: fronta,
+    _posli: posliFrontu,
+  };
+})();
+</script>
 <script>/* Další moje aplikace — společný snippet pro všechny aplikace.
    Centrální seznam žije v https://sulcl.github.io/moje-aplikace/apps.json
    a každá aplikace si ho při spuštění stáhne, takže přidání nové aplikace
@@ -266,7 +627,9 @@
     ".coffee-open{display:block;width:100%;margin:14px 0 8px;padding:15px;border:none;border-radius:999px;background:#7d9b76;color:#fff;font-size:17px;font-weight:700;cursor:pointer;font-family:inherit}"+
     ".coffee-row{display:flex;gap:8px}"+
     ".coffee-row button{flex:1;padding:12px;border:2px solid #e8d9bd;border-radius:999px;background:#fff;font-size:15px;font-weight:600;color:#3f3428;cursor:pointer;font-family:inherit}"+
-    ".coffee-note{margin-top:12px;font-size:13px;color:#a08c6d;line-height:1.4}";
+    ".coffee-note{margin-top:12px;font-size:13px;color:#a08c6d;line-height:1.4}"+
+    /* panel je svetly, formular napadu tmavy: odkaz musi byt citelny na kremovem pozadi */
+    ".coffee-box #napady-odkaz button{color:#6d5f4a !important}";
     document.head.appendChild(style);
     ov=el('<div class="coffee-ov" role="dialog" aria-label="Kup mi kafe"><div class="coffee-box">'+
       '<h2>☕ Kup mi kafe</h2>'+
@@ -279,10 +642,12 @@
       '<div class="coffee-row"><button class="coffee-copy">Kopírovat číslo účtu</button>'+
       '<button class="coffee-close">Zavřít</button></div>'+
       '<div id="dalsi-aplikace" style="margin-top:18px"></div>'+
+      '<div id="napady-odkaz" style="text-align:center;margin-top:8px"></div>'+
       '<div class="coffee-note">QR kód můžeš i naskenovat bankovní aplikací z jiného zařízení, nebo ho v ní načíst z galerie.</div>'+
       '</div></div>');
     document.body.appendChild(ov);
     if(window.MojeAplikace)MojeAplikace.render(ov.querySelector("#dalsi-aplikace"),{self:"posledni-kazeta",theme:"light"});
+    if(window.Napady)Napady.render(ov.querySelector("#napady-odkaz"),{app:"posledni-kazeta",verze:"1.0.1",theme:"tmava"});
     var img=ov.querySelector(".coffee-qr");
     function setAmt(a){amount=a;img.src=QR[a];
       ov.querySelectorAll("[data-amt]").forEach(function(b){b.classList.toggle("on",+b.dataset.amt===a);});}
@@ -4585,7 +4950,7 @@ void main() {
         col=mix(col,vec3(0.92,0.98,0.97),clamp(foam,0.0,1.0)*0.35);
         gl_FragColor=vec4(col,0.9);
       }`}),a=new ie(new rn(2.3,1.9,36,28),r);a.rotation.x=-Math.PI/2,a.position.set(4,.94,3),s.add(a),s.userData.water=a,s.userData.waterMat=r,k.userData.basin=s,[[4,1.98,2.62,.16],[4,4.02,2.62,.16]].forEach(x=>be(s,x[0],1,x[1],x[2],.1,x[3],q.cream,{cast:!1})),[[2.72,3],[5.28,3]].forEach(x=>be(s,x[0],1,x[1],.16,.1,2.2,q.cream,{cast:!1})),[-.55,0,.55].forEach(x=>be(s,4,.855,3+x,2.2,.02,.07,q.tealDark,{cast:!1}));for(let x=0;x<7;x++){let p=new ie(new tt(.055,10,8),x%2?q.coral:q.cream);p.position.set(3.05+x*.32,.97,3),s.add(p)}Qt=new Be,Qt.scale.set(.8,1,.88),k.add(Qt);for(let x=0;x<5;x++)be(Qt,-.36+x*.18,0,0,.16,.12,.95,q.wood,{kind:"raft"});be(Qt,0,.1,-.38,.9,.08,.12,q.tealDark,{kind:"raft"}),be(Qt,0,.1,.38,.9,.08,.12,q.tealDark,{kind:"raft"}),gn=be(k,7,1.28,3,1.15,.1,.55,q.wood.clone()),gn.material.transparent=!0,gn.rotation.y=.55,An(k,.05,2.05,-.5,1.05),An(k,6.05,4.25,.55,.9),en(k,2.3,2.25),en(k,6.25,2.3),pa(k,.45,3.6),mh(k,1.3,4.3),da(k,2.35,2.15,.85),Al(k,6.4,2.6),Zi(k,6.45,4.25),xn(k,new P(.05,3.1,2.05),new P(2.3,2.45,2.25)),xn(k,new P(6.25,2.45,2.3),new P(6.05,2.9,4.25)),gs(k,2.35,4.35),cr(k,8.35,2.35);let o=new Be;o.position.set(3.3,.96,3.68),o.scale.setScalar(.82),o.rotation.y=-.7,k.add(o),k.userData.flamingo=o;let l=new Oe({color:15899320}),c=new ie(new an(.3,.13,12,24),l);c.rotation.x=Math.PI/2,c.castShadow=!0,o.add(c);let h=new ie(new ut(.06,.075,.5,10),l);h.position.set(.3,.28,0),h.rotation.z=-.35,o.add(h);let f=new ie(new tt(.11,12,10),l);f.position.set(.42,.55,0),o.add(f);let d=new ie(new Dt(.05,.2,8),new Oe({color:16178618}));d.position.set(.56,.52,0),d.rotation.z=-Math.PI/2.3,o.add(d),[-.14,.14].forEach(x=>{let p=Ye(k,5.42,1.25,2.3+x,.028,.028,.9,q.cream,8);p.rotation.z=.25});let u=new ie(new tt(.21,16,12),new Oe({color:15901832}));u.position.set(2.3,1.21,3.55),u.castShadow=!0,k.add(u);let g=new Be;g.position.set(7.15,1,3.65),k.add(g),[[-.3,-.24],[-.3,.24],[.3,-.24],[.3,.24]].forEach(x=>Ye(g,x[0],.31,x[1],.03,.03,.62,q.cream,6)),be(g,0,.68,0,.66,.12,.56,q.coral),be(g,-.27,.95,0,.14,.5,.56,q.coral)}function wx(){let i=new Be;k.add(i);for(let t=0;t<8;t++){let n=.4+t*1.03;Ye(i,n,1.55,.55,.15,.17,2,q.poolHouse,12),be(i,n,2.62,.55,.44,.16,.44,q.roof),be(i,n,.62,.55,.44,.16,.44,q.roof)}be(i,4,2.86,.55,7.9,.3,.52,q.roof),Ye(i,4,1.95,1.15,.58,.62,2.8,q.motel,18);let e=new ie(new tt(.62,20,12,0,Math.PI*2,0,Math.PI/2),q.teal);e.position.set(4,3.35,1.15),e.castShadow=!0,i.add(e),Ye(i,4,4.15,1.15,.02,.02,.4,q.dark,6),k&&k.userData.boats&&k.userData.boats.forEach((t,n)=>{t.position.y=.92+Math.sin(E.time*1.5+n*2.1)*.035,t.rotation.z=Math.sin(E.time*1.2+n)*.03}),k&&k.userData.beacons&&k.userData.beacons.forEach((t,n)=>{t.material.color.setHex(Math.sin(E.time*2.4+n*2)>0?16738910:8010298)}),fn=new ie(new Lt(2.1,.06,.55),q.beam.clone()),fn.position.set(3,1.3,3),fn.userData.baseY=1.3,k.add(fn),E.portals.forEach(t=>{let n=t.plane==="under"?-.55:ot(t.x,t.z),s=Wd(k,t.x,t.z,n,t.kind);t.plane==="under"&&(s.rotation.x=Math.PI),Pl.push(s)}),An(k,.05,2.05,-.5,1.05),An(k,8.2,2.6,.5,.85),en(k,2.3,2.25),en(k,6.25,2.3),pa(k,.45,3.6),Zi(k,6.4,2.35),xn(k,new P(.05,3.1,2.05),new P(2.3,2.45,2.25)),xn(k,new P(2.3,2.45,2.25),new P(4,3.1,1.15)),gs(k,2.35,4.35),gs(k,6.3,2.35),cr(k,.3,2.35)}function Zd(){ln=new Be,ln.position.set(jt[0],1.04,jt[1]),k.add(ln);for(let i=0;i<9;i++){let e=-1.72+(i+.5)/9*3.44;be(ln,e,0,0,.38,.14,.8,i%2?q.wood:q.tealDark,{kind:"bridge"})}[-.4,.4].forEach(i=>{for(let t=0;t<=6;t++)Ye(ln,-1.6+t/6*3.2,.24,i,.025,.025,.42,q.cream,6);let e=Ye(ln,0,.45,i,.028,.028,3.3,q.cream,6);e.rotation.z=Math.PI/2})}function Ax(i){dt=new Be,dt.position.set(jt[0],1.04,jt[1]),k.add(dt),Ye(dt,0,1,0,.06,.09,2,q.dark,10),be(dt,0,2.25,0,2.5,.72,.1,q.cream,{kind:"sign"});let e=document.createElement("canvas");e.width=1024,e.height=288;let t=e.getContext("2d");t.fillStyle="#f6ddba",t.fillRect(0,0,1024,288),t.strokeStyle="#c2765c",t.lineWidth=14,t.strokeRect(18,18,988,252),t.fillStyle="#8a4a52",t.textAlign="center",t.textBaseline="middle",t.font='700 138px "Avenir Next","Segoe UI",sans-serif',t.fillText(i,512,150);let n=new ti(e);n.colorSpace=Rt,n.anisotropy=4,[.075,-.075].forEach((s,r)=>{let a=new ie(new rn(2.42,.68),new Oe({map:n,emissive:6702114,emissiveMap:n}));a.position.set(0,2.25,s),r===1&&(a.rotation.y=Math.PI),dt.add(a)})}function Rx(){Qt=new Be,Qt.scale.set(.8,1,.88),k.add(Qt);for(let i=0;i<5;i++)be(Qt,-.36+i*.18,0,0,.16,.12,.95,q.wood,{kind:"raft"});be(Qt,0,.1,-.38,.9,.08,.12,q.tealDark,{kind:"raft"}),be(Qt,0,.1,.38,.9,.08,.12,q.tealDark,{kind:"raft"})}function Jd(i,e){let t=Math.hypot(e[0]-i[0],e[1]-i[1])+.1;fn=new ie(new Lt(t,.06,.55),q.beam.clone());let n=(ot(i[0],i[1])+ot(e[0],e[1]))/2+.03;fn.position.set((i[0]+e[0])/2,n,(i[1]+e[1])/2),fn.userData.baseY=n,k.add(fn)}function $d(){E.portals.forEach(i=>{let e=i.plane==="under"?-.55:ot(i.x,i.z),t=Wd(k,i.x,i.z,e,i.kind);i.plane==="under"&&(t.rotation.x=Math.PI),Pl.push(t)})}function Cx(){Zd(),dt=new Be,dt.position.set(jt[0],1.04,jt[1]),k.add(dt);let i=new Be;i.position.y=2.1,dt.add(i),dt.userData.wheel=i,dt.userData.cabins=[];let e=new ie(new an(1.55,.055,10,44),q.dark);e.userData.kind="sign",ms.push(e),i.add(e);let t=new ie(new an(1.15,.035,8,36),q.cream);i.add(t);let n=[14842219,4037268,15906891,13193069,8019880,15241530,5216882,14707354];for(let r=0;r<8;r++){let a=r/8*Math.PI*2,o=Ye(i,Math.cos(a)*.78,Math.sin(a)*.78,0,.025,.025,1.55,q.cream,6);o.rotation.z=a-Math.PI/2;let l=new Be;l.position.set(Math.cos(a)*1.55,Math.sin(a)*1.55,0);let c=be(l,0,-.28,0,.42,.4,.36,new at({color:n[r],roughness:.45}),{kind:"sign"});be(l,0,-.02,0,.5,.08,.42,q.cream),be(l,0,-.28,.19,.26,.2,.02,q.windowLit,{cast:!1}),i.add(l),dt.userData.cabins.push(l);let h=new ie(new tt(.05,8,8),new pt({color:16771515})),f=a+Math.PI/8;h.position.set(Math.cos(f)*1.55,Math.sin(f)*1.55,.07),i.add(h)}let s=Ye(dt,0,2.1,0,.3,.3,.3,q.coral,18);s.rotation.x=Math.PI/2,s.userData.kind="sign",ms.push(s),[-.85,.85].forEach(r=>{let a=Ye(dt,r*.55,1,0,.05,.06,2.3,q.dark,8);a.rotation.z=r>0?-.42:.42}),be(k,1.1,1.65,1.6,1.1,1.3,.9,q.coral),be(k,1.1,2.42,1.6,1.3,.16,1.05,q.cream),lr(k,1.1,1.65,1.6,1.1,1.3,.9,2,1,!0),be(k,7.3,1.5,1.55,1.5,1,.9,q.teal),be(k,7.3,2.1,1.55,1.7,.14,1.05,q.cream),An(k,.05,2.05,-.5,1),An(k,8.2,4.25,.5,.9),en(k,2.3,2.25),en(k,6.25,2.3),xn(k,new P(.05,3,2.05),new P(2.3,2.45,2.25)),xn(k,new P(6.25,2.45,2.3),new P(8.2,2.9,4.25)),Zi(k,6.45,4.25),gs(k,2.35,4.35),da(k,8.3,2.2,.85)}function Px(){let i=new ie(new rn(3.1,3.4,24,18),q.water);i.rotation.x=-Math.PI/2,i.position.set(4,.9,3),k.add(i),k.userData.pierWater=i;for(let t=0;t<6;t++)[-1.45,1.45].forEach(n=>Ye(k,2.75+t*.5,.55,3+n,.07,.08,1.1,q.trunk,8));Rx(),gn=be(k,7,1.28,3,1.15,.1,.55,q.wood.clone()),gn.material.transparent=!0,gn.rotation.y=.55,k.userData.boats=[],[[3.4,1.35,14842219],[5.1,4.75,4037268]].forEach(t=>{let n=new Be;n.position.set(t[0],.92,t[1]),n.rotation.y=t[0]>4?.5:-.4,k.add(n),be(n,0,.12,0,1.15,.26,.45,new at({color:t[2],roughness:.5})),be(n,0,.3,0,.9,.1,.34,q.cream),Ye(n,0,.85,0,.025,.03,1.15,q.trunk,6);let s=new ie(new Dt(.34,.85,4),q.cream);s.scale.set(1,1,.18),s.position.set(.2,.9,0),n.add(s),k.userData.boats.push(n)}),be(k,.55,1.32,2.35,.62,.62,.62,q.wood),be(k,.6,1.9,2.4,.48,.48,.48,q.tealDark),Ye(k,1.45,1.35,4.3,.26,.29,.7,q.coral,14),Ye(k,8.3,1.35,4.3,.26,.29,.7,q.teal,14),Ye(k,6.3,1.75,2.3,.045,.05,1.5,q.trunk,8);let e=new ie(new an(.24,.09,10,22),q.coral);e.position.set(6.3,2.25,2.3),k.add(e),An(k,.05,4.3,-.5,.95),en(k,2.3,2.25),en(k,6.25,4.3),xn(k,new P(2.3,2.45,2.25),new P(6.3,2.5,2.3)),Zi(k,7.6,4.3),cr(k,8.35,2.35)}function Ix(){let i=new Be;k.add(i),be(i,7.2,2.6,.75,3.1,3.9,1.4,[q.motelSide,q.motelSide,q.roof,q.motel,q.motel,q.motelSide]),lr(i,7.2,2.6,.75,3.1,3.9,1.4,4,4,!0),be(i,7.2,4.68,.75,3.4,.24,1.66,q.roof),be(i,4,2,.85,1.7,2.5,1.2,[q.motelSide,q.motelSide,q.roof,q.poolHouse,q.poolHouse,q.motelSide]),lr(i,4,2,.85,1.7,2.5,1.2,2,3,!0),be(i,4,3.36,.85,1.94,.2,1.44,q.roof);let e=document.createElement("canvas");e.width=1024,e.height=256;let t=e.getContext("2d");t.fillStyle="#3a3348",t.fillRect(0,0,1024,256),t.fillStyle="#ffd98f",t.textAlign="center",t.textBaseline="middle",t.font='700 150px "Avenir Next","Segoe UI",sans-serif',t.fillText("HOTEL",512,134);let n=new ti(e);n.colorSpace=Rt,[.09,-.09].forEach((s,r)=>{let a=new ie(new rn(2.2,.55),new Oe({map:n,emissive:8939042,emissiveMap:n}));a.position.set(7.2,5.15,.75+s),r===1&&(a.rotation.y=Math.PI),i.add(a)}),be(i,7.2,5.15,.75,2.3,.62,.1,q.dark),Jd(E.links[0].a,E.links[0].b),$d(),An(k,.05,2.05,-.5,1),An(k,8.3,3.6,.5,.85),en(k,2.3,2.25),en(k,6.25,3.4),Vd(k,.55,3.35),gh(k,1.65,2.25),da(k,2.35,2.15,.9),Al(k,6.35,2.5),Zi(k,6.45,3.5),xn(k,new P(.05,3,2.05),new P(2.3,2.45,2.25)),gs(k,2.35,4.35)}function Lx(){be(k,1,.35,3,3.4,.7,3.4,q.motelSide,{cast:!1}),be(k,7,.35,3,3.4,.7,3.4,q.motelSide,{cast:!1}),Jd(E.links[0].a,E.links[0].b),gn=be(k,7,1.28,3,1.15,.1,.55,q.wood.clone()),gn.material.transparent=!0,gn.rotation.y=.55,Ye(k,.55,2.3,2.2,.52,.58,1.15,q.tealDark,16);let i=new ie(new Dt(.62,.5,16),q.roof);i.position.set(.55,3.12,2.2),i.castShadow=!0,k.add(i),[[-.35,-.35],[-.35,.35],[.35,-.35],[.35,.35]].forEach(e=>Ye(k,.55+e[0],1.35,2.2+e[1],.035,.035,.75,q.dark,6)),k.userData.beacons=[],[[1.8,4.3],[6.4,2.25],[8.3,4.3]].forEach(e=>{Ye(k,e[0],2.1,e[1],.03,.04,2.2,q.dark,6),[2.6,2.95].forEach(n=>{let s=Ye(k,e[0],n,e[1],.018,.018,.85,q.dark,5);s.rotation.z=Math.PI/2});let t=new ie(new tt(.07,10,8),new pt({color:16738910}));t.position.set(e[0],3.28,e[1]),k.add(t),k.userData.beacons.push(t)}),be(k,2.25,1.35,2.3,.7,.7,.7,q.cream),Ye(k,2.25,1.78,2.3,.24,.24,.16,q.dark,16),be(k,6.35,1.3,4.3,.6,.6,.6,q.teal),Ye(k,7.9,1.5,2.3,.2,.24,1,q.coral,12),mh(k,1.4,4.35),pa(k,.45,3.7),en(k,2.3,3.4),en(k,6.25,3.4),xn(k,new P(.55,3.3,2.2),new P(2.3,2.45,3.4)),xn(k,new P(6.25,2.45,3.4),new P(8.3,3.2,4.3)),Zi(k,7.6,4.3),Al(k,8.35,3.5)}function Dx(){Zd(),Ax("KAZETA"),$d();let i=new Be;k.add(i),Ye(i,7.4,2.4,.8,.62,.7,3.4,q.motel,18),lr(i,7.4,2.4,.8,1.24,3.4,1.24,2,4,!0);let e=new ie(new tt(.68,20,12,0,Math.PI*2,0,Math.PI/2),q.coral);e.position.set(7.4,4.1,.8),e.castShadow=!0,i.add(e),Ye(i,7.4,4.95,.8,.02,.02,.45,q.dark,6),An(k,.05,2.05,-.5,1.05),An(k,8.2,2.6,.5,.85),en(k,2.3,2.25),en(k,6.25,2.3),pa(k,.45,3.6),Zi(k,6.4,2.35),xn(k,new P(.05,3.1,2.05),new P(2.3,2.45,2.25)),xn(k,new P(2.3,2.45,2.25),new P(6.25,2.45,2.3)),gs(k,2.35,4.35),gh(k,1.65,2.25)}function Kd(){return Math.round(E.bridgeTarget/90)%2===0?[[3,3],[4,3],[5,3]]:[[4,2],[4,4]]}function xh(){return Math.abs(E.raftX-E.raftTarget)<.08}function Qd(){return(Math.round(E.viewTarget/90)%4+4)%4===1&&Math.abs(E.viewAngle-E.viewTarget)<2.5}function bl(i){return(Math.round(E.viewTarget/90)%4+4)%4===1&&Math.abs(E.viewAngle-E.viewTarget)<2.5}function qi(){let i=new Set;if(E.plane==="under")return E.underTiles.forEach(t=>i.add(t[0]+","+t[1])),i;let e=[];return Cl.includes(E.level)&&(e=e.concat(Kd())),_h.includes(E.level)&&xh()&&e.push([Math.round(E.raftX),3]),Yd.includes(E.level)&&Qd()&&e.push([7,3]),yi.concat(Vi).concat(e).forEach(t=>i.add(t[0]+","+t[1])),i.add(Math.round(E.char.x)+","+Math.round(E.char.z)),i}function Nx(i,e){let t=qi(),n=a=>a[0]+","+a[1];if(!t.has(n(e)))return null;let s=new Map([[n(i),null]]),r=[i];for(;r.length;){let a=r.shift();if(a[0]===e[0]&&a[1]===e[1]){let l=[],c=n(a);for(;c&&c!==n(i);)l.unshift(c.split(",").map(Number)),c=s.get(c);return l}let o=[[1,0],[-1,0],[0,1],[0,-1]].map(l=>[a[0]+l[0],a[1]+l[1]]);E.links.forEach(l=>{l.plane!==E.plane||!bl(l)||(a[0]===l.a[0]&&a[1]===l.a[1]&&o.push(l.b),a[0]===l.b[0]&&a[1]===l.b[1]&&o.push(l.a))});for(let l of o)t.has(n(l))&&!s.has(n(l))&&(E.plane==="under"||ux(a,l)||E.links.some(c=>bl(c)&&(a[0]===c.a[0]&&a[1]===c.a[1]&&l[0]===c.b[0]&&l[1]===c.b[1]||a[0]===c.b[0]&&a[1]===c.b[1]&&l[0]===c.a[0]&&l[1]===c.a[1])))&&(s.set(n(l),n(a)),r.push(l))}return null}function Sl(i){if(E.teleport||E.transition>0)return;let e=[Math.round(E.char.x),Math.round(E.char.z)];if(e[0]===i[0]&&e[1]===i[1])return;let t=Nx(e,i);t&&t.length?(E.path=t,E.walking=!0,E.onRaft&&!(i[0]===Math.round(E.raftX)&&i[1]===3)&&(E.onRaft=!1)):(Tl(180,.18,"triangle",.05),E.collected||Ei(xx[E.level-1]))}function vh(){let i=Math.round(E.char.x),e=Math.round(E.char.z),t=Cl.includes(E.level)&&Kd().some(n=>n[0]===i&&n[1]===e);return!E.walking&&!t}function Ud(){vh()&&(E.bridgeTarget+=90,E.rotating=!0,jd(),setTimeout(()=>{if(!Cl.includes(E.level)||E.collected)return;let i=(E.bridgeTarget%180+180)%180===0;Ei(i?"Cesta dr\u017E\xED. \u0164ukni na kazetu.":"L\xE1vka se oto\u010Dila\u2026 a cesta zmizela.")},650))}var Vt=null;function Ux(){let i=new(window.AudioContext||window.webkitAudioContext),e=i.createGain();e.gain.value=0;let t=i.createDynamicsCompressor(),n=i.createBiquadFilter();n.type="lowpass",n.frequency.value=5200,e.connect(n),n.connect(t),t.connect(i.destination);let s=i.createConvolver(),r=i.sampleRate*2.2,a=i.createBuffer(2,r,i.sampleRate);for(let G=0;G<2;G++){let w=a.getChannelData(G);for(let F=0;F<r;F++)w[F]=(Math.random()*2-1)*Math.pow(1-F/r,2.6)}s.buffer=a;let o=i.createGain();o.gain.value=.5,s.connect(o),o.connect(e),Vt={ctx:i,master:e,verb:s,step:0,nextTime:i.currentTime+.1,timer:null};let l=i.sampleRate*2,c=i.createBuffer(1,l,i.sampleRate),h=c.getChannelData(0);for(let G=0;G<l;G++)h[G]=(Math.random()*2-1)*.012;let f=i.createBufferSource();f.buffer=c,f.loop=!0;let d=i.createBiquadFilter();d.type="highpass",d.frequency.value=3500,f.connect(d),d.connect(e),f.start();let u=[[57,60,64,71],[53,57,60,64],[48,55,59,62],[50,57,60,66]],g=[45,41,36,38],x=[76,-1,72,-1,74,-1,71,-1,72,-1,-1,69,-1,71,-1,-1,77,-1,76,-1,72,-1,74,-1,76,-1,79,-1,76,-1,-1,-1],p=G=>440*Math.pow(2,(G-69)/12),m=92,S=60/m/2,T=i.createDelay(1);T.delayTime.value=S*1.5;let M=i.createGain();M.gain.value=.38;let C=i.createBiquadFilter();C.type="lowpass",C.frequency.value=2400;let R=i.createGain();R.gain.value=.5,T.connect(C),C.connect(M),M.connect(T),T.connect(R),R.connect(e),R.connect(s);function _(G,w,F,O){[-7,0,7].forEach(z=>{let $=i.createOscillator(),Y=i.createGain(),j=i.createBiquadFilter();$.type="sawtooth",$.frequency.value=p(G),$.detune.value=z,j.type="lowpass",j.Q.value=.6,j.frequency.setValueAtTime(620,w),j.frequency.linearRampToValueAtTime(1250,w+F*.5),j.frequency.linearRampToValueAtTime(700,w+F),Y.gain.setValueAtTime(1e-4,w),Y.gain.exponentialRampToValueAtTime(O,w+F*.3),Y.gain.setValueAtTime(O,w+F*.75),Y.gain.exponentialRampToValueAtTime(1e-4,w+F),$.connect(j),j.connect(Y),Y.connect(e),Y.connect(s),$.start(w),$.stop(w+F+.1)})}function b(G,w,F){let O=i.createOscillator(),z=i.createOscillator(),$=i.createGain(),Y=i.createBiquadFilter();O.type="sine",O.frequency.value=p(G),z.type="triangle",z.frequency.value=p(G+12),Y.type="lowpass",Y.frequency.value=520,$.gain.setValueAtTime(F,w),$.gain.exponentialRampToValueAtTime(F*.35,w+S*.9),$.gain.exponentialRampToValueAtTime(1e-4,w+S*1.05);let j=i.createGain();j.gain.value=.35,O.connect(Y),z.connect(j),j.connect(Y),Y.connect($),$.connect(e),O.start(w),O.stop(w+S*1.1),z.start(w),z.stop(w+S*1.1)}function D(G,w,F){let O=i.createOscillator(),z=i.createGain(),$=i.createBiquadFilter();O.type="triangle",O.frequency.value=p(G),O.detune.setValueAtTime(-6,w),O.detune.linearRampToValueAtTime(5,w+.5),$.type="lowpass",$.frequency.value=2800,z.gain.setValueAtTime(1e-4,w),z.gain.exponentialRampToValueAtTime(F,w+.04),z.gain.exponentialRampToValueAtTime(1e-4,w+.85),O.connect($),$.connect(z),z.connect(e),z.connect(T),z.connect(s),O.start(w),O.stop(w+.95)}function I(G,w){let F=i.createOscillator(),O=i.createGain();F.type="sine",F.frequency.setValueAtTime(120,G),F.frequency.exponentialRampToValueAtTime(44,G+.16),O.gain.setValueAtTime(w,G),O.gain.exponentialRampToValueAtTime(1e-4,G+.24),F.connect(O),O.connect(e),F.start(G),F.stop(G+.26)}function N(G,w,F,O,z){let $=Math.max(1,i.sampleRate*w),Y=i.createBuffer(1,$,i.sampleRate),j=Y.getChannelData(0);for(let K=0;K<$;K++)j[K]=(Math.random()*2-1)*Math.pow(1-K/$,1.6);let se=i.createBufferSource();se.buffer=Y;let Se=i.createBiquadFilter();Se.type=z,Se.frequency.value=O;let Ne=i.createGain();Ne.gain.value=F,se.connect(Se),Se.connect(Ne),Ne.connect(e),z==="bandpass"&&Ne.connect(s),se.start(G)}function H(){for(;Vt.nextTime<i.currentTime+1.2;){let G=Vt.step,w=Vt.nextTime,F=Math.floor(G/8)%4,O=G%8,z=Fx();if(O===0&&u[F].forEach($=>_($,w,S*8.4,.013)),z>=1?(b(g[F]+(O===6?12:0),w,O%2?.05:.075),O%2===0&&I(w,.16),(O===2||O===6)&&N(w,.16,.055,1900,"bandpass"),N(w,.045,O%2?.016:.008,8200,"highpass")):O===0&&b(g[F],w,.06),z>=2){let $=x[G%32];$>0&&D($,w,.045)}else O===4&&D(u[F][3]+12,w,.02);Vt.nextTime+=S,Vt.step++}}Vt.timer=setInterval(H,300),H()}function Fx(){return E.collected?2:_h.includes(E.level)?E.raftTarget>=4.8&&xh()?2:1:E.links.length?E.plane==="under"||E.links.some(bl)?2:1:E.plane==="under"?2:(E.bridgeTarget%180+180)%180===0?1:0}function Tl(i,e,t,n){if(!Vt||!E.soundOn)return;let s=Vt.ctx,r=s.currentTime,a=s.createOscillator(),o=s.createGain();a.type=t||"sine",a.frequency.value=i,o.gain.setValueAtTime(n||.04,r),o.gain.exponentialRampToValueAtTime(1e-4,r+e),a.connect(o),o.connect(Vt.master),o.connect(Vt.verb),a.start(r),a.stop(r+e+.05)}function jd(){if(!Vt||!E.soundOn)return;let i=Vt.ctx,e=i.currentTime,t=i.createOscillator(),n=i.createGain();t.type="sawtooth",t.frequency.setValueAtTime(90,e),t.frequency.exponentialRampToValueAtTime(55,e+.7),n.gain.setValueAtTime(.012,e),n.gain.exponentialRampToValueAtTime(1e-4,e+.8);let s=i.createBiquadFilter();s.type="bandpass",s.frequency.value=420,t.connect(s),s.connect(n),n.connect(Vt.master),t.start(e),t.stop(e+.85)}function Ox(){Vt||Ux(),E.soundOn=!E.soundOn,Vt.ctx.resume(),Vt.master.gain.linearRampToValueAtTime(E.soundOn?.9:0,Vt.ctx.currentTime+.8),document.getElementById("soundBtn").textContent=E.soundOn?"\u266A":"\u266A\u0338"}document.getElementById("coffeeBtn").addEventListener("click",()=>window.Coffee.open());document.getElementById("soundBtn").addEventListener("click",Ox);document.getElementById("resetBtn").addEventListener("click",()=>Il(E.level));var hr=new Qr,wl=new Mn(new P(0,1,0),-1);function fs(i){wl.constant=E.plane==="under"?.62:-1;let e=new Me(i.clientX/wn*2-1,-(i.clientY/mn)*2+1);hr.setFromCamera(e,bt);let t=new P;return hr.ray.intersectPlane(wl,t)?t:null}function ef(i){let e=new Me(i.clientX/wn*2-1,-(i.clientY/mn)*2+1);hr.setFromCamera(e,bt);let t=null,n=1/0;if(qi().forEach(r=>{let a=r.split(",").map(Number),o=ot(a[0],a[1]);wl.constant=-o;let l=new P;if(!hr.ray.intersectPlane(wl,l)||Math.abs(l.x-a[0])>.52||Math.abs(l.z-a[1])>.52)return;let c=new P(a[0],o,a[1]).project(bt),h=Math.hypot((c.x+1)/2*wn-i.clientX,(1-c.y)/2*mn-i.clientY);h<n&&(n=h,t={tile:a,pt:l})}),t)return t;let s=fs(i);return s?{tile:[Math.round(s.x),Math.round(s.z)],pt:s}:null}function tf(i){let e=new Me(i.clientX/wn*2-1,-(i.clientY/mn)*2+1);return hr.setFromCamera(e,bt),hr.intersectObjects(ms,!1).filter(t=>{let n=t.object.userData;return n.kind==="goto"?n.plane===E.plane:n.kind==="cassette"?E.cassettePlane===E.plane:!0})}function nf(i){let e=tf(i);return e.length?e[0].object.userData.kind:null}function sf(i){let e=tf(i);if(!e.length)return null;let t=e[0].object.userData;return t.kind==="goto"?t.tile:t.kind==="cassette"?E.cassettePos:null}var ur=0,dr=0,Fd=new P;function or(i){let e=i*Xi+Math.PI/4,t=Math.atan(1/Math.SQRT2)*(1-2*(E.flip||0)),n=42;if(bt.up.set(0,(E.flip||0)>.5?-1:1,0),bt.position.set(sr.x+Math.sin(e)*Math.cos(t)*n,sr.y+Math.sin(t)*n,sr.z+Math.cos(e)*Math.cos(t)*n),bt.lookAt(sr),bt.updateMatrixWorld(),Fd.set(0,0,0),ur||dr){let s=rr/Math.max(1,mn),r=new P().setFromMatrixColumn(bt.matrix,0),a=new P().setFromMatrixColumn(bt.matrix,1),o=r.multiplyScalar(-ur*s).add(a.multiplyScalar(dr*s));Fd.copy(o),bt.position.add(o),bt.lookAt(sr.clone().add(o)),bt.updateMatrixWorld()}}function Bx(i,e,t,n){let s=new P(i.x,1,i.z),r=n,a=1/0;for(let[o,l]of[[80,2],[2.5,.25]])for(let c=r-o;c<=r+o;c+=l){or(c);let h=s.clone().project(bt),f=(h.x+1)/2*wn,d=(1-h.y)/2*mn,u=(f-e)*(f-e)+(d-t)*(d-t);u<a&&(a=u,r=c)}return or(E.viewAngle),r}var Tn=null,St=null,Gt=null,oi=null,Si=new Map,ai=null,ir=null,ri=null;function zx(){E.viewTarget=Math.round(E.viewAngle/360)*360,ri={t:0,zoom:ps,panX:ur,panY:dr},Ei("Pohled vr\xE1cen na z\xE1kladn\xED. Dvojit\xE9 \u0165uknut\xED mimo sv\u011Bt ho resetuje kdykoli."),Tl(660,.5,"triangle",.035)}Fn.addEventListener("pointerdown",i=>{if(Si.set(i.pointerId,[i.clientX,i.clientY]),Fn.setPointerCapture(i.pointerId),Si.size===2){let n=[...Si.values()];ai={dist:Math.hypot(n[0][0]-n[1][0],n[0][1]-n[1][1]),cx:(n[0][0]+n[1][0])/2,cy:(n[0][1]+n[1][1])/2,zoom:ps,panX:ur,panY:dr},Tn=St=Gt=oi=null;return}if(E.transition>0||E.levelComplete)return;let e=nf(i);if(e==="goto"||e==="cassette"){Tn={type:"goto",x:i.clientX,y:i.clientY,tile:sf(i)};return}if(e==="sign"&&vh()){let n=fs(i),s=Math.atan2(n.z-jt[1],n.x-jt[0])/Xi;St={startX:i.clientX,startY:i.clientY,moved:!1,startAngle:E.bridgeAngle,targetAngle:E.bridgeAngle,offset:E.bridgeAngle-s},E.bridgeVel=0;return}if(e==="raft"&&!E.walking){Tn={type:"raft",x:i.clientX,y:i.clientY};return}if(e==="bridge"){Tn={type:"bridge",x:i.clientX,y:i.clientY};return}let t=fs(i);Tn={type:"ground",x:i.clientX,y:i.clientY,grab:t?{x:t.x,z:t.z}:{x:4,z:3}}});Fn.addEventListener("pointermove",i=>{if(Si.has(i.pointerId)&&Si.set(i.pointerId,[i.clientX,i.clientY]),ai&&Si.size>=2){let e=[...Si.values()],t=Math.hypot(e[0][0]-e[1][0],e[0][1]-e[1][1]),n=(e[0][0]+e[1][0])/2,s=(e[0][1]+e[1][1])/2;ps=pn(ai.zoom*t/Math.max(20,ai.dist),.65,2.4),ur=ai.panX+(n-ai.cx),dr=ai.panY+(s-ai.cy),fr();return}if(Tn&&Math.hypot(i.clientX-Tn.x,i.clientY-Tn.y)>22){let e=Tn;if(Tn=null,e.type==="raft")oi={grabOffset:fs(i).x-E.raftX,targetX:E.raftX},E.raftVel=0;else if(e.type==="bridge"&&vh()){let t=fs(i),n=Math.atan2(t.z-jt[1],t.x-jt[0])/Xi;St={startX:e.x,startY:e.y,moved:!0,startAngle:E.bridgeAngle,targetAngle:E.bridgeAngle,offset:E.bridgeAngle-n},E.bridgeVel=0,E.rotating=!0}else Gt={grab:e.grab,targetView:E.viewTarget,lastTarget:E.viewTarget,lastT:performance.now(),vel:0},E.viewVel=0}if(oi){let e=fs(i);e&&(oi.targetX=pn(e.x-oi.grabOffset,3.15,4.85))}else if(St){if(Math.hypot(i.clientX-St.startX,i.clientY-St.startY)>6&&(St.moved=!0),St.moved){let e=fs(i);if(e){let n=Math.atan2(e.z-jt[1],e.x-jt[0])/Xi+St.offset;for(;n-St.targetAngle>180;)n-=360;for(;n-St.targetAngle<-180;)n+=360;St.targetAngle=pn(n,St.startAngle-165,St.startAngle+165),E.rotating=!0}}}else if(Gt){Gt.targetView=Bx(Gt.grab,i.clientX,i.clientY,Gt.targetView),E.viewTarget=Gt.targetView;let e=performance.now(),t=(e-Gt.lastT)/1e3;t>.016&&(Gt.vel=(Gt.targetView-Gt.lastTarget)/t,Gt.lastTarget=Gt.targetView,Gt.lastT=e)}});function rf(i){if(Si.delete(i.pointerId),ai){Si.size<2&&(ai=null);return}if(Tn){let e=Tn;if(Tn=null,e.type==="raft"){Sl([Math.round(E.raftX),3]);return}if(e.type==="goto"&&e.tile){Sl(e.tile);return}let t=ef({clientX:e.x,clientY:e.y});if(!t)return;let n=t.pt,s=t.tile;if(!qi().has(s[0]+","+s[1])){let o=null,l=1.35;qi().forEach(c=>{let h=c.split(",").map(Number),f=Math.hypot(h[0]-n.x,h[1]-n.z);f<l&&(l=f,o=h)}),o&&(s=o)}if(e.type==="bridge"){qi().has(s[0]+","+s[1])?Sl(s):Ud();return}let r=!qi().has(s[0]+","+s[1]),a=performance.now();if(r&&ir&&a-ir.t<380&&Math.hypot(e.x-ir.x,e.y-ir.y)<70){ir=null,zx();return}ir=r?{t:a,x:e.x,y:e.y}:null,Sl(s);return}if(Gt){let e=Gt.targetView+pn(Gt.vel,-500,500)*.18;E.viewTarget=Math.round(e/90)*90,Gt=null,jd(),Yd.includes(E.level)&&Qd()&&!E.collected&&Ei("Prkno zapadlo. Te\u010F m\u016F\u017Ee\u0161 p\u0159ej\xEDt ke kazet\u011B."),E.links.some(bl)&&!E.collected&&Ei("Cesta vznikla. P\u0159ejdi p\u0159es sv\u011Bteln\xFD most.");return}if(oi){let e=E.raftX+pn(E.raftVel,-3,3)*.16;E.raftTarget=[3.15,4,4.85][pn(Math.round(e)-3,0,2)],oi=null;return}if(St){let e=St.moved;if(St=null,!e)E.rotating=!1,Ud();else{let t=E.bridgeAngle+pn(E.bridgeVel,-420,420)*.2;E.bridgeTarget=Math.round(t/90)*90,E.rotating=!0,setTimeout(()=>{if(!Cl.includes(E.level)||E.collected)return;let n=(E.bridgeTarget%180+180)%180===0;Ei(n?"Cesta dr\u017E\xED. \u0164ukni na kazetu.":"L\xE1vka se oto\u010Dila\u2026 a cesta zmizela.")},650)}}}Fn.addEventListener("pointerup",rf);Fn.addEventListener("pointercancel",rf);Fn.addEventListener("wheel",i=>{i.preventDefault(),ps=pn(ps*Math.exp(-i.deltaY*.0012),.65,2.4),fr()},{passive:!1});var Hx=null;function kx(i){E.transition=1e-4,Hx=i,document.getElementById("fade").style.opacity="1",setTimeout(()=>{Il(i),document.getElementById("fade").style.opacity="0",E.transition=0},650)}function af(i){if(!Et)return;let e=E.plane==="under",t=E.walking?Math.abs(Math.sin(E.time*10))*.035:Math.sin(E.time*2)*.015,n=E.walking?Math.sin(E.time*10)*.55:0;Et.userData.legs&&(Et.userData.legs[0].rotation.x=n,Et.userData.legs[1].rotation.x=-n,Et.userData.arms[0].rotation.x=-n*.7,Et.userData.arms[1].rotation.x=n*.7);let s=E.onRaft?Math.sin(E.time*1.9)*.03:0,r=e?-.62:E.onRaft?1:ot(Math.round(E.char.x),Math.round(E.char.z));E.charY+=(r-E.charY)*Math.min(1,(i||.016)*5.5),Math.abs(r-E.charY)<.005&&(E.charY=r),Et.position.set(E.char.x,E.charY+(e?-t:t)+s,E.char.z),Et.rotation.x=e?Math.PI:0;let a=E.charScale;if(Et.scale.set(a,a,a),Et.userData.halo){let o=e||E.teleport;Et.userData.halo.material.opacity=o?.75+Math.sin(E.time*4)*.2:0,Et.userData.halo.rotation.x=e?Math.PI/2:-Math.PI/2,Et.userData.halo.position.y=e?-.1:.06,Et.userData.light.intensity=e?1.1:0}}var Od=[{top:"#8a7ec0",mid:"#e8a0a8",low:"#f6c39a",sea:"#6fb8bc"},{top:"#6a5f9e",mid:"#c97e96",low:"#e89a7e",sea:"#5a9aa8"},{top:"#463d72",mid:"#8a5f86",low:"#c97e72",sea:"#42788e"},{top:"#2c2a52",mid:"#5d4a72",low:"#8a5f72",sea:"#2f5a72"}];function us(i,e,t){let n=[1,3,5].map(r=>parseInt(i.slice(r,r+2),16)),s=[1,3,5].map(r=>parseInt(e.slice(r,r+2),16));return"rgb("+n.map((r,a)=>Math.round(Wi(r,s[a],t))).join(",")+")"}function Gx(i){let e=pn(i,0,.999)*3,t=Math.floor(e),n=e-t,s=Od[t],r=Od[t+1];document.body.style.background=`linear-gradient(180deg,${us(s.top,r.top,n)} 0%,${us(s.mid,r.mid,n)} 44%,${us(s.low,r.low,n)} 68%,${us(s.low,r.low,n)} 74%,${us(s.sea,r.sea,n)} 78%,${us(s.sea,r.sea,n)} 100%)`,_n.intensity=Wi(1.9,.55,i),_n.color.setHSL(.07,.75,Wi(.72,.55,i)),ph.intensity=Wi(1.05,.55,i),Yi.fog.color.set(us(s.mid,r.mid,n)),k&&k.traverse(a=>{a.isPointLight&&a.userData.lamp&&(a.intensity=i>.35?(i-.35)*2.2:0)}),q.windowLit.emissiveIntensity=.4+i*1.4}var of=document.getElementById("vhs"),Bd=of.querySelector(".grain"),Vx=of.querySelector(".scan"),zd=2+Math.random()*4,Hd=0;function Wx(i){let e=E.time;Bd.style.opacity=(.08+.05*Math.sin(e*.7)+.03*Math.sin(e*2.3)).toFixed(3),Vx.style.opacity=(.13+.05*Math.sin(e*.45+1)).toFixed(3),e>zd?(Hd=e+.1+Math.random()*.16,zd=e+2.5+Math.random()*6,Fn.style.transform=`translate(${(Math.random()*6-3).toFixed(1)}px,${(Math.random()*3-1.5).toFixed(1)}px) skewX(${(Math.random()*.7-.35).toFixed(2)}deg)`,Fn.style.filter=`hue-rotate(${(Math.random()*24-12).toFixed(0)}deg) saturate(1.25) contrast(1.06)`,Bd.style.opacity="0.22"):e>Hd&&Fn.style.transform&&(Fn.style.transform="",Fn.style.filter="")}var kd=performance.now();function lf(i){requestAnimationFrame(lf);let e=pn((i-kd)/1e3,0,.05);if(kd=i,E.time+=e,ri){ri.t+=e/.45;let o=ri.t>=1?1:1-Math.pow(1-ri.t,3);ps=Wi(ri.zoom,1,o),ur=Wi(ri.panX,0,o),dr=Wi(ri.panY,0,o),fr(),ri.t>=1&&(ri=null)}E.dusk+=(E.duskTarget-E.dusk)*Math.min(1,e*.7),Gx(E.dusk);let t=90,n=14;if(E.viewVel+=(E.viewTarget-E.viewAngle)*t*e,E.viewVel*=Math.exp(-n*e*.28),E.viewAngle+=E.viewVel*e,Math.abs(E.viewTarget-E.viewAngle)<.05&&Math.abs(E.viewVel)<.5&&(E.viewAngle=E.viewTarget,E.viewVel=0),or(E.viewAngle),ln){let o=St&&St.moved?St.targetAngle:E.bridgeTarget,l=St?160:70,c=St?16:9;E.bridgeVel+=(o-E.bridgeAngle)*l*e,E.bridgeVel*=Math.exp(-c*e*.32),E.bridgeAngle+=E.bridgeVel*e,!St&&Math.abs(E.bridgeTarget-E.bridgeAngle)<.4&&Math.abs(E.bridgeVel)<8&&(E.bridgeAngle=E.bridgeTarget,E.bridgeVel=0,E.rotating=!1),ln.rotation.y=-E.bridgeAngle*Xi,dt&&(dt.rotation.y=-E.bridgeAngle*Xi,dt.userData.wheel&&(dt.userData.wheel.rotation.z=E.bridgeAngle*Xi,dt.userData.cabins.forEach(h=>{h.rotation.z=-E.bridgeAngle*Xi})))}if(Qt){let o=oi?oi.targetX:E.raftTarget,l=E.raftX;E.raftX+=(o-E.raftX)*Math.min(1,e*(oi?10:4.5)),E.raftVel=e>0?(E.raftX-l)/e:0,Qt.position.set(E.raftX,.98+Math.sin(E.time*1.9)*.03,3),Qt.rotation.z=Math.sin(E.time*1.6)*.02,E.onRaft&&!E.walking&&(E.char.x=E.raftX,E.char.z=3);let c=k.userData.basin;c&&c.userData.waterMat&&(c.userData.waterMat.uniforms.uTime.value=E.time,c.userData.waterMat.uniforms.uDusk.value=E.dusk,c.userData.waterMat.uniforms.uRaft.value.set((E.raftX-2.85)/2.3,.5))}if(gn){let o=Math.abs(((E.viewAngle-90)%360+540)%360-180),l=pn(1-o/70,0,1);gn.rotation.y=(1-l)*.55,gn.position.y=Wi(1.28,ot(7,3)-.04,l),gn.material.opacity=.45+.55*l}if(fn){let o=Math.abs(((E.viewAngle-90)%360+540)%360-180),l=pn(1-o/80,0,1);fn.material.opacity=.08+.55*l,fn.position.y=(fn.userData.baseY||1.03)-(1-l)*.35,fn.rotation.z=(1-l)*.18}if(Pl.forEach((o,l)=>{o.userData.spin.forEach((c,h)=>{c.rotation.z=E.time*(h?-1.6:.7)+l})}),Mi&&!E.collected&&(Mi.position.y=(E.cassettePlane==="under"?-1.25:ot(E.cassettePos[0],E.cassettePos[1])+.55)+Math.sin(E.time*2.1)*.07,Mi.rotation.y=Math.sin(E.time*1.3)*.25),E.teleport){let o=E.teleport;o.t+=e/.9,E.charScale=o.t<.5?Math.max(.02,1-o.t*2):Math.min(1,(o.t-.5)*2),o.t>=.5&&!o.moved&&(o.moved=!0,E.char.x=o.to.x,E.char.z=o.to.z,E.plane=o.to.plane,E.charY=o.to.plane==="under"?-.62:ot(o.to.x,o.to.z),E.portalArm=!1,o.kind==="gate"&&(E.flipTarget=E.plane==="under"?1:0)),o.t>=1&&(E.teleport=null,E.charScale=1,E.collected||Ei(o.kind==="gate"&&E.plane==="under"?"Jsi pod ostrovem, vzh\u016Fru nohama. \u0164ukni na spodn\xED plo\u0161inu sm\u011Brem ke kazet\u011B.":o.kind==="gate"?"Zp\xE1tky na horn\xED rovin\u011B.":"Port\xE1l t\u011B p\u0159enesl na druhou stranu."))}if(!E.portalArm&&!E.teleport&&(E.portals.some(l=>l.plane===E.plane&&Math.round(E.char.x)===l.x&&Math.round(E.char.z)===l.z)||(E.portalArm=!0)),E.path.length&&!E.teleport){let o=E.path[0],l=o[0]-E.char.x,c=o[1]-E.char.z,h=Math.hypot(l,c),f=2.6*e;if(h<=f){E.char.x=o[0],E.char.z=o[1],E.path.shift(),_h.includes(E.level)&&(E.onRaft=Math.round(E.char.x)===Math.round(E.raftX)&&Math.round(E.char.z)===3&&xh());let d=E.portalArm?E.portals.find(u=>u.plane===E.plane&&u.x===o[0]&&u.z===o[1]):null;if(d&&!E.collected&&(E.path=[],E.walking=!1,E.teleport={t:0,to:d.to,kind:d.kind,moved:!1},Tl(d.kind==="gate"?880:520,.6,"sine",.05)),!E.path.length&&(E.walking=!1,!E.collected&&Math.round(E.char.x)===E.cassettePos[0]&&Math.round(E.char.z)===E.cassettePos[1]&&E.plane===E.cassettePlane)){E.collected=!0,E.levelComplete=!0,Mi&&(Mi.visible=!1),E.duskTarget=mx[E.level-1],[523,659,784,1047].forEach((g,x)=>setTimeout(()=>Tl(g,.7,"triangle",.045),x*130)),Ei(E.level===8?"Posledn\xED kazeta nalezena. Ve\u010Der je u konce\u2026 a kazetu p\u0159eto\u010D\xEDme zp\u011Bt. \u266A":"Kazeta nalezena. \u266A");let u=E.level;setTimeout(()=>{E.level===u&&E.levelComplete&&kx(u%8+1)},1400)}}else E.char.x+=l/h*f,E.char.z+=c/h*f,Et&&(Et.rotation.y=Math.atan2(l,c))}qn&&(qn.rotation.z=E.time*.09,qd.forEach(o=>{o.rotation.z=-E.time*.09})),ds&&(ds.material.opacity=.04+E.dusk*.16),El&&(El.opacity=pn((E.dusk-.45)*1.6,0,.9)),Un.userData.sun&&(Un.userData.sun.position.y=3.1-E.dusk*1.5);let s=k&&k.userData.flamingo;s&&(s.position.y=.96+Math.sin(E.time*1.7)*.012,s.rotation.z=Math.sin(E.time*1.3)*.018),E.flip+=(E.flipTarget-E.flip)*Math.min(1,e*2.2),_n.position.y=14-26*E.flip,ph.intensity=1.05+.55*E.flip,Math.abs(E.flipTarget-E.flip)<.002&&(E.flip=E.flipTarget),Wx(e),af(e);let r=wn/mn,a=wn<mn?13.5:11;Gi.left=-a*r/2,Gi.right=a*r/2,Gi.top=a/2,Gi.bottom=-a/2,Gi.updateProjectionMatrix(),Yn.autoClear=!0,Yn.render(Rl,Gi),Yn.autoClear=!1,Yn.clearDepth(),Yn.render(Yi,bt),Yn.autoClear=!0}fr();window.__game={state:E,setupLevel:Il,project(i,e,t){or(E.viewAngle);let n=new P(i,e,t).project(bt);return{x:(n.x+1)/2*wn,y:(1-n.y)/2*mn}},projectAt(i,e,t,n){or(n);let s=new P(i,e,t).project(bt);return or(E.viewAngle),{x:(s.x+1)/2*wn,y:(1-s.y)/2*mn}},projectTile(i,e){let t=E.plane==="under"?-.62:ot(i,e);return window.__game.project(i,t,e)},tileH:ot,walkable:()=>[...qi()],hitAt(i,e){return nf({clientX:i,clientY:e})},hitTileAt(i,e){return sf({clientX:i,clientY:e})},tileAt(i,e){let t=ef({clientX:i,clientY:e});return t&&t.tile}};var fa=new URLSearchParams(location.search);Il(pn(parseInt(fa.get("level")||"1",10)||1,1,8));fa.get("view")&&(E.viewAngle=E.viewTarget=parseFloat(fa.get("view"))||0);fa.get("flip")&&(E.flip=E.flipTarget=1,E.plane="under");fa.get("fast")&&(Yn.setPixelRatio(.55),fr());requestAnimationFrame(lf);window.downloadCurrentVersion=async function(i){let e=null;if(location.protocol.startsWith("http"))try{let s=new URL("index.html",location.href);s.searchParams.set("stahnout",Date.now());let r=await fetch(s,{cache:"no-store"});r.ok&&(e=await r.text())}catch{}e||(e=`<!DOCTYPE html>
-`+document.documentElement.outerHTML);let t=new Blob([e],{type:"text/html;charset=utf-8"}),n=document.createElement("a");n.href=URL.createObjectURL(t),n.download=i,document.body.appendChild(n),n.click(),setTimeout(()=>{URL.revokeObjectURL(n.href),n.remove()},4e3)};document.getElementById("downloadBtn").addEventListener("click",()=>window.downloadCurrentVersion("posledni-kazeta.html"));var ar=null;addEventListener("beforeinstallprompt",i=>{i.preventDefault(),ar=i,document.getElementById("installBtn").hidden=!1});document.getElementById("installBtn").addEventListener("click",async()=>{ar&&(ar.prompt(),await ar.userChoice,ar=null,document.getElementById("installBtn").hidden=!0)});addEventListener("appinstalled",()=>{ar=null,document.getElementById("installBtn").hidden=!0});"serviceWorker"in navigator&&location.protocol.startsWith("http")&&window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").catch(()=>{})});(function(){if(window.__updateBar)return;var i=null,e=!1;function t(){if(!e){if(e=!0,!i){i=document.createElement("div"),i.id="update-bar",i.setAttribute("role","status"),i.style.cssText='position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);left:50%;transform:translateX(-50%);z-index:99999;display:flex;align-items:center;gap:10px;background:#2b2118;color:#fff7e8;padding:9px 10px 9px 16px;border-radius:999px;box-shadow:0 6px 24px rgba(0,0,0,.35);font:600 15px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:calc(100vw - 16px);box-sizing:border-box;white-space:nowrap';var r=document.createElement("span");r.textContent="\u2728 Nov\xE1 verze!",r.style.cssText="min-width:0;overflow:hidden;text-overflow:ellipsis";var a=document.createElement("button");a.type="button",a.textContent="Aktualizovat",a.style.cssText="border:0;background:#ffb703;color:#2b2118;font:700 15px system-ui,sans-serif;padding:8px 16px;border-radius:999px;cursor:pointer",a.onclick=function(){location.reload()};var o=document.createElement("button");o.type="button",o.textContent="\xD7",o.setAttribute("aria-label","Zav\u0159\xEDt"),o.style.cssText="border:0;background:transparent;color:#fff7e8;font-size:20px;line-height:1;padding:4px 8px;cursor:pointer;opacity:.75",o.onclick=function(){i.style.display="none"},i.appendChild(r),i.appendChild(a),i.appendChild(o),document.body.appendChild(i)}i.style.display="flex"}}if(window.__updateBar={show:t},!("serviceWorker"in navigator)||!location.protocol.startsWith("http"))return;var n=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener("controllerchange",function(){n&&t()});function s(r){if(r){r.waiting&&n&&t(),r.addEventListener("updatefound",function(){var o=r.installing;o&&o.addEventListener("statechange",function(){o.state==="installed"&&n&&t()})});var a=function(){r.update().catch(function(){})};a(),document.addEventListener("visibilitychange",function(){document.visibilityState==="visible"&&a()}),setInterval(a,900*1e3)}}document.readyState==="complete"?navigator.serviceWorker.register("sw.js").then(s).catch(function(){}):window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").then(s).catch(function(){})})})();})();
+`+document.documentElement.outerHTML);let t=new Blob([e],{type:"text/html;charset=utf-8"}),n=document.createElement("a");n.href=URL.createObjectURL(t),n.download=i,document.body.appendChild(n),n.click(),setTimeout(()=>{URL.revokeObjectURL(n.href),n.remove()},4e3)};document.getElementById("downloadBtn").addEventListener("click",()=>{window.Mereni&&Mereni.udalost("stazeni-zalohy"),window.downloadCurrentVersion("posledni-kazeta.html")});var ar=null;addEventListener("beforeinstallprompt",i=>{i.preventDefault(),ar=i,document.getElementById("installBtn").hidden=!1});document.getElementById("installBtn").addEventListener("click",async()=>{ar&&(ar.prompt(),await ar.userChoice,ar=null,document.getElementById("installBtn").hidden=!0)});addEventListener("appinstalled",()=>{ar=null,document.getElementById("installBtn").hidden=!0});"serviceWorker"in navigator&&location.protocol.startsWith("http")&&window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").catch(()=>{})});(function(){if(window.__updateBar)return;var i=null,e=!1;function t(){if(!e){if(e=!0,!i){i=document.createElement("div"),i.id="update-bar",i.setAttribute("role","status"),i.style.cssText='position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);left:50%;transform:translateX(-50%);z-index:99999;display:flex;align-items:center;gap:10px;background:#2b2118;color:#fff7e8;padding:9px 10px 9px 16px;border-radius:999px;box-shadow:0 6px 24px rgba(0,0,0,.35);font:600 15px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:calc(100vw - 16px);box-sizing:border-box;white-space:nowrap';var r=document.createElement("span");r.textContent="\u2728 Nov\xE1 verze!",r.style.cssText="min-width:0;overflow:hidden;text-overflow:ellipsis";var a=document.createElement("button");a.type="button",a.textContent="Aktualizovat",a.style.cssText="border:0;background:#ffb703;color:#2b2118;font:700 15px system-ui,sans-serif;padding:8px 16px;border-radius:999px;cursor:pointer",a.onclick=function(){location.reload()};var o=document.createElement("button");o.type="button",o.textContent="\xD7",o.setAttribute("aria-label","Zav\u0159\xEDt"),o.style.cssText="border:0;background:transparent;color:#fff7e8;font-size:20px;line-height:1;padding:4px 8px;cursor:pointer;opacity:.75",o.onclick=function(){i.style.display="none"},i.appendChild(r),i.appendChild(a),i.appendChild(o),document.body.appendChild(i)}i.style.display="flex"}}if(window.__updateBar={show:t},!("serviceWorker"in navigator)||!location.protocol.startsWith("http"))return;var n=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener("controllerchange",function(){n&&t()});function s(r){if(r){r.waiting&&n&&t(),r.addEventListener("updatefound",function(){var o=r.installing;o&&o.addEventListener("statechange",function(){o.state==="installed"&&n&&t()})});var a=function(){r.update().catch(function(){})};a(),document.addEventListener("visibilitychange",function(){document.visibilityState==="visible"&&a()}),setInterval(a,900*1e3)}}document.readyState==="complete"?navigator.serviceWorker.register("sw.js").then(s).catch(function(){}):window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").then(s).catch(function(){})})})();})();
 /*! Bundled license information:
 
 three/build/three.core.js:
