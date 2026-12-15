@@ -503,33 +503,20 @@ let LEFT=[],RIGHT=[];
 const BRIDGE_LEVELS=[1,4,8],RAFT_LEVELS=[2,5],PLANK_LEVELS=[2,5,7];
 const DUSK_START=[0,0.45,0.75,0.82,0.87,0.91,0.95,0.98];
 const DUSK_END=[0.45,0.75,0.82,0.87,0.91,0.95,0.98,1];
-const LEVEL_TITLES=['ÚROVEŇ 1 — PŘÍJEZD','ÚROVEŇ 2 — BAZÉN','ÚROVEŇ 3 — KOLONÁDA',
-  'ÚROVEŇ 4 — RUSKÉ KOLO','ÚROVEŇ 5 — MOLO','ÚROVEŇ 6 — HOTEL',
-  'ÚROVEŇ 7 — STŘECHA','ÚROVEŇ 8 — POSLEDNÍ KAZETA'];
-const LEVEL_HINTS=[
-  'Ťukni na místo, kam má postava dojít. Schody vedou na terasy, kazeta čeká nahoře za propastí.',
-  'Dojdi na vor u břehu, pak ho chytni a přetáhni přes bazén.',
-  'Cesta přes mezeru vznikne, až svět otočíš správně. Potáhni pozadí doprava.',
-  'Chytni ruské kolo a otoč ho tak, aby lávka spojila oba břehy.',
-  'Přetáhni vor přes vodu k molu, otoč svět, ať prkno zapadne, a vylez po žebříku ke kazetě.',
-  'Světelná cesta tě dostane na terasu hotelu. Portál vede nahoru, žebřík zase dolů.',
-  'Na střeše cesta i schody existují jen z jednoho pohledu. Otoč svět doprava, pak vylez po žebříku.',
-  'Všechno najednou: lávka, portál a brána na druhou stranu světa.'];
-const FAIL_HINTS=[
-  'Tudy cesta nevede. Otoč ceduli LETOVISKO.',
-  'Tudy cesta nevede. Zkus vor a pak otočit svět.',
-  'Cesta tu zatím není. Otoč svět potáhnutím pozadí doprava.',
-  'Lávka zatím nespojuje břehy. Otoč ruské kolo.',
-  'Tudy cesta nevede. Zkus vor a pak otočit svět.',
-  'Cesta tu zatím není. Otoč svět potáhnutím pozadí doprava.',
-  'Cesta tu zatím není. Otoč svět potáhnutím pozadí doprava.',
-  'Tudy cesta zatím nevede. Zkus lávku, portál, nebo bránu.'];
+/* Texty úrovní jsou ve slovnících (src/texty.js), tady jen klíče. */
+const levelTitle=n=>I18n.t('kazeta.uroven'+n);
+const levelHint=n=>'kazeta.hint'+n;
+const failHint=n=>'kazeta.fail'+n;
 const PIVOT=[4,3];
 let bridgeGroup=null,signGroup=null,raftGroup=null,cassetteGroup=null,
     charGroup=null,beamMesh=null,plankMesh=null,portalGroups=[];
 const hintEl=document.getElementById('hint');
 const titleEl=document.getElementById('subtitle');
-function setHint(t){hintEl.textContent=t;}
+let aktualniHint='kazeta.hint1';
+function setHint(klic){aktualniHint=klic;hintEl.textContent=I18n.t(klic);}
+/* Nápisy ve scéně (CanvasTexture) — při přepnutí jazyka se překreslí. */
+let napisy=[];
+function registrujNapis(tex,draw){napisy.push({tex,draw});draw();}
 
 function buildCharacter(){
   const g=new THREE.Group();
@@ -758,15 +745,15 @@ function setupLevel(n){
   state.heights=H;state.edges=E;state.charY=1;
   state.cassettePos=(n===3||n===8)?[8,4]:[8,3];
   state.cassettePlane=(n===3||n===8)?'under':'top';
-  titleEl.textContent=LEVEL_TITLES[n-1];
-  setHint(LEVEL_HINTS[n-1]);
+  titleEl.textContent=levelTitle(n);
+  setHint(levelHint(n));
   buildWorld();
 }
 
 function buildWorld(){
   if(world){scene.remove(world);}
   world=new THREE.Group();scene.add(world);
-  interactives=[];portalGroups=[];
+  interactives=[];portalGroups=[];napisy=[];
   bridgeGroup=signGroup=raftGroup=beamMesh=plankMesh=null;
   const n=state.level;
   // platforms
@@ -877,12 +864,14 @@ function buildLevel1(){
   const signCanvas=document.createElement('canvas');
   signCanvas.width=1024;signCanvas.height=288;
   const sg=signCanvas.getContext('2d');
-  sg.fillStyle='#f6ddba';sg.fillRect(0,0,1024,288);
-  sg.strokeStyle='#c2765c';sg.lineWidth=14;sg.strokeRect(18,18,988,252);
-  sg.fillStyle='#8a4a52';sg.textAlign='center';sg.textBaseline='middle';
-  sg.font='700 138px "Avenir Next","Segoe UI",sans-serif';
-  sg.fillText('LETOVISKO',512,150);
   const signTex=new THREE.CanvasTexture(signCanvas);
+  registrujNapis(signTex,()=>{
+    sg.fillStyle='#f6ddba';sg.fillRect(0,0,1024,288);
+    sg.strokeStyle='#c2765c';sg.lineWidth=14;sg.strokeRect(18,18,988,252);
+    sg.fillStyle='#8a4a52';sg.textAlign='center';sg.textBaseline='middle';
+    sg.font='700 138px "Avenir Next","Segoe UI",sans-serif';
+    sg.fillText(I18n.t('kazeta.napisLetovisko'),512,150);
+  });
   signTex.colorSpace=THREE.SRGBColorSpace;signTex.anisotropy=4;
   [0.075,-0.075].forEach((zo,i)=>{
     const face=new THREE.Mesh(new THREE.PlaneGeometry(2.42,0.68),
@@ -922,12 +911,14 @@ function buildLevel2(){
   const poolCanvas=document.createElement('canvas');
   poolCanvas.width=640;poolCanvas.height=192;
   const pg=poolCanvas.getContext('2d');
-  pg.fillStyle='#f6ddba';pg.fillRect(0,0,640,192);
-  pg.strokeStyle='#3d8a84';pg.lineWidth=10;pg.strokeRect(14,14,612,164);
-  pg.fillStyle='#2f6a72';pg.textAlign='center';pg.textBaseline='middle';
-  pg.font='700 104px "Avenir Next","Segoe UI",sans-serif';
-  pg.fillText('BAZÉN',320,102);
   const poolTex=new THREE.CanvasTexture(poolCanvas);
+  registrujNapis(poolTex,()=>{
+    pg.fillStyle='#f6ddba';pg.fillRect(0,0,640,192);
+    pg.strokeStyle='#3d8a84';pg.lineWidth=10;pg.strokeRect(14,14,612,164);
+    pg.fillStyle='#2f6a72';pg.textAlign='center';pg.textBaseline='middle';
+    pg.font='700 104px "Avenir Next","Segoe UI",sans-serif';
+    pg.fillText(I18n.t('kazeta.napisBazen'),320,102);
+  });
   poolTex.colorSpace=THREE.SRGBColorSpace;
   [0.83,-0.83].forEach((zo,i)=>{
     const face=new THREE.Mesh(new THREE.PlaneGeometry(1.62,0.44),
@@ -1126,12 +1117,14 @@ function buildSign(text){
   box(signGroup,0,2.25,0,2.5,0.72,0.1,M.cream,{kind:'sign'});
   const c=document.createElement('canvas');c.width=1024;c.height=288;
   const g=c.getContext('2d');
-  g.fillStyle='#f6ddba';g.fillRect(0,0,1024,288);
-  g.strokeStyle='#c2765c';g.lineWidth=14;g.strokeRect(18,18,988,252);
-  g.fillStyle='#8a4a52';g.textAlign='center';g.textBaseline='middle';
-  g.font='700 138px "Avenir Next","Segoe UI",sans-serif';
-  g.fillText(text,512,150);
   const tex=new THREE.CanvasTexture(c);
+  registrujNapis(tex,()=>{
+    g.fillStyle='#f6ddba';g.fillRect(0,0,1024,288);
+    g.strokeStyle='#c2765c';g.lineWidth=14;g.strokeRect(18,18,988,252);
+    g.fillStyle='#8a4a52';g.textAlign='center';g.textBaseline='middle';
+    g.font='700 138px "Avenir Next","Segoe UI",sans-serif';
+    g.fillText(I18n.t(text),512,150);
+  });
   tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=4;
   [0.075,-0.075].forEach((zo,i)=>{
     const face=new THREE.Mesh(new THREE.PlaneGeometry(2.42,0.68),
@@ -1257,11 +1250,13 @@ function buildLevel6(){
   // HOTEL roof sign
   const c=document.createElement('canvas');c.width=1024;c.height=256;
   const g=c.getContext('2d');
-  g.fillStyle='#3a3348';g.fillRect(0,0,1024,256);
-  g.fillStyle='#ffd98f';g.textAlign='center';g.textBaseline='middle';
-  g.font='700 150px "Avenir Next","Segoe UI",sans-serif';
-  g.fillText('HOTEL',512,134);
   const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
+  registrujNapis(tex,()=>{
+    g.fillStyle='#3a3348';g.fillRect(0,0,1024,256);
+    g.fillStyle='#ffd98f';g.textAlign='center';g.textBaseline='middle';
+    g.font='700 150px "Avenir Next","Segoe UI",sans-serif';
+    g.fillText(I18n.t('kazeta.napisHotel'),512,134);
+  });
   [0.09,-0.09].forEach((zo,i)=>{
     const face=new THREE.Mesh(new THREE.PlaneGeometry(2.2,0.55),
       new THREE.MeshLambertMaterial({map:tex,emissive:0x886622,emissiveMap:tex}));
@@ -1319,7 +1314,7 @@ function buildLevel7(){
 function buildLevel8(){
   // finale: rotating sign bridge + portal + gate to the underside
   buildRotatingDeck();
-  buildSign('KAZETA');
+  buildSign('kazeta.napisKazeta');
   buildPortals();
   const tower=new THREE.Group();world.add(tower);
   cyl(tower,7.4,2.4,0.8,0.62,0.7,3.4,M.motel,18);
@@ -1406,7 +1401,7 @@ function tryWalkTo(tile){
   }
   else{
     blip(180,0.18,'triangle',0.05);
-    if(!state.collected)setHint(FAIL_HINTS[state.level-1]);
+    if(!state.collected)setHint(failHint(state.level));
   }
 }
 function canRotate(){
@@ -1422,8 +1417,7 @@ function rotateBridge(){
   setTimeout(()=>{
     if(!BRIDGE_LEVELS.includes(state.level)||state.collected)return;
     const connected=((state.bridgeTarget%180)+180)%180===0;
-    setHint(connected?'Cesta drží. Ťukni na kazetu.'
-      :'Lávka se otočila… a cesta zmizela.');
+    setHint(connected?'kazeta.cestaDrzi':'kazeta.lavkaZmizela');
   },650);
 }
 
@@ -1702,7 +1696,7 @@ let camAnim=null;
 function resetView(){
   state.viewTarget=Math.round(state.viewAngle/360)*360;
   camAnim={t:0,zoom,panX,panY};
-  setHint('Pohled vrácen na základní. Dvojité ťuknutí mimo svět ho resetuje kdykoli.');
+  setHint('kazeta.pohledReset');
   blip(660,0.5,'triangle',0.035);
 }
 canvas.addEventListener('pointerdown',e=>{
@@ -1829,9 +1823,9 @@ function endPointer(e){
     state.viewTarget=Math.round(predicted/90)*90;
     worldDrag=null;creak();
     if(PLANK_LEVELS.includes(state.level)&&plankAligned()&&!state.collected)
-      setHint('Prkno zapadlo. Teď můžeš přejít ke kazetě.');
+      setHint('kazeta.prkno');
     if(state.links.some(linkAligned)&&!state.collected)
-      setHint('Cesta vznikla. Přejdi přes světelný most.');
+      setHint('kazeta.svetelnyMost');
     return;
   }
   if(raftDrag){
@@ -1849,7 +1843,7 @@ function endPointer(e){
       setTimeout(()=>{
         if(!BRIDGE_LEVELS.includes(state.level)||state.collected)return;
         const connected=((state.bridgeTarget%180)+180)%180===0;
-        setHint(connected?'Cesta drží. Ťukni na kazetu.':'Lávka se otočila… a cesta zmizela.');
+        setHint(connected?'kazeta.cestaDrzi':'kazeta.lavkaZmizela');
       },650);
     }
   }
@@ -2043,9 +2037,9 @@ function frame(now){
     if(tp.t>=1){
       state.teleport=null;state.charScale=1;
       if(!state.collected)setHint(tp.kind==='gate'&&state.plane==='under'
-        ?'Jsi pod ostrovem, vzhůru nohama. Ťukni na spodní plošinu směrem ke kazetě.'
-        :tp.kind==='gate'?'Zpátky na horní rovině.'
-        :'Portál tě přenesl na druhou stranu.');
+        ?'kazeta.podOstrovem'
+        :tp.kind==='gate'?'kazeta.zpatky'
+        :'kazeta.portal');
     }
   }
   if(!state.portalArm&&!state.teleport){
@@ -2079,9 +2073,7 @@ function frame(now){
           if(cassetteGroup)cassetteGroup.visible=false;
           state.duskTarget=DUSK_END[state.level-1];
           [523,659,784,1047].forEach((f,i)=>setTimeout(()=>blip(f,0.7,'triangle',0.045),i*130));
-          setHint(state.level===8
-            ?'Poslední kazeta nalezena. Večer je u konce… a kazetu přetočíme zpět. ♪'
-            :'Kazeta nalezena. ♪');
+          setHint(state.level===8?'kazeta.posledniNalezena':'kazeta.nalezena');
           const finishedLevel=state.level;
           setTimeout(()=>{
             if(state.level===finishedLevel&&state.levelComplete)
@@ -2221,14 +2213,14 @@ if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
       bar.setAttribute('role','status');
       bar.style.cssText='position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);left:50%;transform:translateX(-50%);z-index:99999;display:flex;align-items:center;gap:10px;background:#2b2118;color:#fff7e8;padding:9px 10px 9px 16px;border-radius:999px;box-shadow:0 6px 24px rgba(0,0,0,.35);font:600 15px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:calc(100vw - 16px);box-sizing:border-box;white-space:nowrap';
       var txt=document.createElement('span');
-      txt.textContent='✨ Nová verze!';
+      txt.textContent=I18n.t('sdilene.update.novaVerze');
       txt.style.cssText='min-width:0;overflow:hidden;text-overflow:ellipsis';
       var btn=document.createElement('button');
-      btn.type='button'; btn.textContent='Aktualizovat';
+      btn.type='button'; btn.textContent=I18n.t('sdilene.update.aktualizovat');
       btn.style.cssText='border:0;background:#ffb703;color:#2b2118;font:700 15px system-ui,sans-serif;padding:8px 16px;border-radius:999px;cursor:pointer';
       btn.onclick=function(){ location.reload(); };
       var close=document.createElement('button');
-      close.type='button'; close.textContent='×'; close.setAttribute('aria-label','Zavřít');
+      close.type='button'; close.textContent='×'; close.setAttribute('aria-label',I18n.t('sdilene.obecne.zavrit'));
       close.style.cssText='border:0;background:transparent;color:#fff7e8;font-size:20px;line-height:1;padding:4px 8px;cursor:pointer;opacity:.75';
       close.onclick=function(){ bar.style.display='none'; };
       bar.appendChild(txt); bar.appendChild(btn); bar.appendChild(close);
@@ -2237,6 +2229,12 @@ if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
     bar.style.display='flex';
   }
   window.__updateBar={ show:show };
+  I18n.onChange(function(){
+    if(!bar) return;
+    bar.children[0].textContent=I18n.t('sdilene.update.novaVerze');
+    bar.children[1].textContent=I18n.t('sdilene.update.aktualizovat');
+    bar.children[2].setAttribute('aria-label',I18n.t('sdilene.obecne.zavrit'));
+  });
   if(!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) return;
   var hadController=!!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange',function(){
@@ -2266,3 +2264,27 @@ if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
     });
   }
 })();
+
+/* ---------- jazyky: přepínač a překreslení textů ---------- */
+function renderTexty(){
+  document.querySelector('meta[name="description"]').content=I18n.t('kazeta.meta');
+  titleEl.textContent=levelTitle(state.level);
+  hintEl.textContent=I18n.t(aktualniHint);
+  napisy.forEach(n=>{n.draw();n.tex.needsUpdate=true;});
+  const kafe=document.getElementById('coffeeBtn');
+  const kafeText=I18n.t('sdilene.coffee.nadpis').replace('☕ ','');
+  kafe.title=kafeText; kafe.setAttribute('aria-label',kafeText);
+  const zvuk=document.getElementById('soundBtn');
+  zvuk.title=I18n.t('kazeta.zvuk'); zvuk.setAttribute('aria-label',I18n.t('kazeta.zvuk'));
+  zvuk.setAttribute('role','button');
+  const reset=document.getElementById('resetBtn');
+  reset.title=I18n.t('kazeta.reset'); reset.setAttribute('aria-label',I18n.t('kazeta.reset'));
+  reset.setAttribute('role','button');
+  document.getElementById('installBtn').textContent=I18n.t('sdilene.obecne.instalovat');
+  const dl=document.getElementById('downloadBtn');
+  dl.textContent=I18n.t('sdilene.obecne.zalohaKratka');
+  dl.title=I18n.t('sdilene.obecne.zalohaTitul');
+}
+I18n.switcher(document.getElementById('jazyk'),{theme:'dark',compact:true});
+I18n.onChange(renderTexty);
+renderTexty();
