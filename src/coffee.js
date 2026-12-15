@@ -31,9 +31,11 @@
       '<button class="coffee-open">Otevřít v bankovní aplikaci</button>'+
       '<div class="coffee-row"><button class="coffee-copy">Kopírovat číslo účtu</button>'+
       '<button class="coffee-close">Zavřít</button></div>'+
+      '<div id="dalsi-aplikace" style="margin-top:18px"></div>'+
       '<div class="coffee-note">QR kód můžeš i naskenovat bankovní aplikací z jiného zařízení, nebo ho v ní načíst z galerie.</div>'+
       '</div></div>');
     document.body.appendChild(ov);
+    if(window.MojeAplikace)MojeAplikace.render(ov.querySelector("#dalsi-aplikace"),{self:"posledni-kazeta",theme:"light"});
     var img=ov.querySelector(".coffee-qr");
     function setAmt(a){amount=a;img.src=QR[a];
       ov.querySelectorAll("[data-amt]").forEach(function(b){b.classList.toggle("on",+b.dataset.amt===a);});}
