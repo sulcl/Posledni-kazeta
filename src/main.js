@@ -2288,3 +2288,156 @@ function renderTexty(){
 I18n.switcher(document.getElementById('jazyk'),{theme:'dark',compact:true});
 I18n.onChange(renderTexty);
 renderTexty();
+
+/* ---------- systémové tlačítko Zpět (Android back / gesto) ----------
+   Hra nemá menu ani výběr úrovní — startuje rovnou v úrovni, takže hra
+   sama je hlavní obrazovka. Záznam v historii proto vzniká jen pro
+   otevřený panel: nejdřív se zavře formulář nápadů (feedback, leží nad
+   panelem kafe), pak panel Kup mi kafe, a teprve další Zpět aplikaci
+   opustí. Rotace světa, chůze ani jiný herní krok záznam nevytváří.
+   Vnitřní Zavřít/×/klik na pozadí musí příslušný záznam z historie
+   odstranit (history.back), jinak by další systémové Zpět „zavřelo"
+   už zavřený panel a hráč by musel mačkat dvakrát. Proužek nové verze
+   panel není (neblokuje hru), záznam nedostává. */
+(function(){
+  var zasobnik=[]; // otevřené panely, poslední = nejvýš
+  function zapisDoHistorie(zaznam){
+    try{
+      history.pushState({pkZpet:zaznam.id},'',location.href);
+      zaznam.vHistorii=true;
+    }catch(e){
+      /* file:// a podobně: pushState může být zakázaný. Panel pak
+         funguje jako dřív, jen bez systémového Zpět — hlavně nesmí
+         vnitřní zavření volat history.back a odejít ze stránky. */
+      zaznam.vHistorii=false;
+    }
+  }
+  function pridej(zaznam){
+    zasobnik.push(zaznam);
+    zapisDoHistorie(zaznam);
+  }
+  function odeber(zaznam){
+    var i=zasobnik.indexOf(zaznam);
+    if(i>=0)zasobnik.splice(i,1);
+  }
+  /* Vnitřní zavření panelu, který už je vizuálně pryč (feedback) nebo
+     se zavře až v popstate (kafe): spotřebuj jeho záznam v historii.
+     Není-li záznam navrchu (panel zavřený pod jiným panelem), označ ho
+     jako mrtvý — popstate ho později přeskočí bez zaseknutí. */
+  function vnitrniZavreni(zaznam){
+    if(!zaznam.vHistorii){odeber(zaznam);return;}
+    if(zasobnik[zasobnik.length-1]===zaznam){
+      zaznam.cekaZavreni=true;
+      history.back();
+    }else{
+      zaznam.mrtvy=true;
+    }
+  }
+  addEventListener('popstate',function(){
+    /* Nejdřív záznam, jehož vnitřní zavření tenhle popstate vyvolalo;
+       teprve jinak jde o systémové Zpět na nejvyšší panel. Prázdný
+       zásobník = navigace ven z aplikace, do toho nezasahujeme. */
+    var zaznam=null;
+    for(var i=0;i<zasobnik.length;i++){
+      if(zasobnik[i].cekaZavreni){zaznam=zasobnik[i];break;}
+    }
+    if(zaznam){
+      zaznam.cekaZavreni=false;
+      odeber(zaznam);
+      if(zaznam.znovuOtevrit){
+        /* Panel byl znovu otevřen dřív, než popstate dorazil:
+           nech ho otevřený a záznam do historie vrať. */
+        zaznam.znovuOtevrit=false;
+        pridej(zaznam);
+      }else{
+        zaznam.zavri();
+      }
+      return;
+    }
+    zaznam=zasobnik.pop();
+    if(!zaznam)return;
+    if(zaznam.mrtvy){
+      /* Záznam panelu zavřeného pod jiným panelem: přeskoč ho v rámci
+         téhož stisku, ať Zpět nevypadá, že nic nedělá. */
+      history.back();
+      return;
+    }
+    zaznam.zavri();
+  });
+
+  /* Panel Kup mi kafe: obal open/close, ať vnitřní Zavřít i klik na
+     pozadí jdou přes historii a systémové Zpět panel opravdu zavře. */
+  if(window.Coffee){
+    var puvodniOpen=window.Coffee.open;
+    var puvodniClose=window.Coffee.close;
+    var najdiKafe=function(){
+      for(var i=zasobnik.length-1;i>=0;i--)
+        if(zasobnik[i].id==='kafe'&&!zasobnik[i].mrtvy)return zasobnik[i];
+      return null;
+    };
+    window.Coffee.open=function(){
+      var existujici=najdiKafe();
+      puvodniOpen();
+      if(existujici){
+        if(existujici.cekaZavreni)existujici.znovuOtevrit=true;
+        return;
+      }
+      pridej({id:'kafe',zavri:function(){puvodniClose();}});
+    };
+    /* Vnitřní zavření panelu (Zavřít / klik na pozadí) hlásí coffee.js
+       přes tenhle hook; panel už je schovaný, zbývá spotřebovat jeho
+       záznam v historii, jinak by další Zpět bylo mrtvý stisk. */
+    window.__coffeeOnClose=function(){
+      var zaznam=najdiKafe();
+      if(zaznam&&!zaznam.cekaZavreni)vnitrniZavreni(zaznam);
+    };
+    window.Coffee.close=function(){
+      var zaznam=najdiKafe();
+      if(!zaznam){puvodniClose();return;}
+      if(zasobnik[zasobnik.length-1]===zaznam&&zaznam.vHistorii){
+        /* Skutečné zavření obstará popstate, ať je stav panelu a
+           historie vždycky konzistentní. */
+        vnitrniZavreni(zaznam);
+      }else{
+        puvodniClose();
+        vnitrniZavreni(zaznam);
+      }
+    };
+  }
+
+  /* Formulář nápadů (feedback) je sdílený snippet bez open/close API:
+     pozná se podle overlaye přidaného přímo do body (pevná pozice,
+     z-index 99999, uvnitř textarea; proužek aktualizace textarea nemá
+     a má vlastní id). Jeho vnitřní zavření overlay z DOM odstraní,
+     což tady zachytíme a spotřebujeme záznam v historii. */
+  function jeFeedbackOverlay(el){
+    return el&&el.nodeType===1&&el.id!=='update-bar'&&
+      el.style&&el.style.position==='fixed'&&
+      el.style.zIndex==='99999'&&!!el.querySelector('textarea');
+  }
+  if(window.MutationObserver&&document.body){
+    new MutationObserver(function(mutations){
+      mutations.forEach(function(m){
+        m.addedNodes.forEach(function(el){
+          if(!jeFeedbackOverlay(el))return;
+          pridej({id:'napady',el:el,zavri:function(){
+            try{el.remove();}catch(e){el.style.display='none';}
+          }});
+        });
+        m.removedNodes.forEach(function(el){
+          for(var i=0;i<zasobnik.length;i++){
+            if(zasobnik[i].el===el&&!zasobnik[i].mrtvy){
+              vnitrniZavreni(zasobnik[i]);
+              break;
+            }
+          }
+        });
+      });
+    }).observe(document.body,{childList:true});
+  }
+
+  /* Jen pro testy a ladění (jako window.__game). */
+  window.__zpet={otevrenePanely:function(){
+    return zasobnik.map(function(z){return z.id;});
+  }};
+})();

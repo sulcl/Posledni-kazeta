@@ -103,7 +103,11 @@
     };
   }
   function open(){if(!ov)build();ov.style.display="flex";}
-  function close(){if(ov)ov.style.display="none";}
+  function close(){if(ov)ov.style.display="none";
+    /* Vnitřní Zavřít/klik na pozadí volá tuhle funkci přímo, ne
+       window.Coffee.close — správce systémového Zpět (main.js) se o
+       zavření musí dozvědět, aby odstranil záznam z historie. */
+    if(window.__coffeeOnClose)window.__coffeeOnClose();}
   window.Coffee={open:open,close:close};
 })();
 
